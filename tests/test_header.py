@@ -1,4 +1,5 @@
 from io import BytesIO
+from pathlib import Path
 from litkeio.header import encode_entry, parse_header
 import pytest
 import random
@@ -137,3 +138,13 @@ def test_wrong_first_tag():
 
     with pytest.raises(ValueError, match='first tag'):
         parse_header(byte_stream)
+
+def test_real_subfile0(real_bin_dir):
+    bin_dir = Path(real_bin_dir)
+    names = sorted([str(f) for f in bin_dir.iterdir() if str(f).endswith('.bin')])
+    with open(bin_dir / names[0], 'rb') as f:
+        header = parse_header(f)
+
+    assert header.array_id == 504
+    assert header.num_electrodes == 513
+    assert header.sample_rate == 20_000
