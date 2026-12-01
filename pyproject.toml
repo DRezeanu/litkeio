@@ -15,5 +15,10 @@ dependencies = [
     "numpy",
 ]
 
+[dependency-groups]
+dev = [
+    "pytest",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/litkeio"]
