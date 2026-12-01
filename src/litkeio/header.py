@@ -30,6 +30,9 @@ def read_u32(stream: BinaryIO) -> int:
 def read_u64(stream: BinaryIO) -> int:
     return int.from_bytes(read_bytes(stream, 8), 'big')
 
+def encode_entry(tag: int, payload: bytes) -> bytes:
+    return tag.to_bytes(4, 'big') + len(payload).to_bytes(4, 'big') + payload
+
 def parse_header(stream: BinaryIO) -> Header:
     tag = read_u32(stream)
     size = read_u32(stream)
