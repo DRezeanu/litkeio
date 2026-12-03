@@ -1,4 +1,4 @@
-from litkeio.reader import LitkeReader
+from litkeio.reader import LitkeReader, validate_and_sort_channels
 from litkeio.header import encode_entry
 from litkeio.layout import ArrayGeometry
 from test_header import make_header
@@ -86,7 +86,6 @@ def make_bin_file(
     return file_bytes, frame_bytes
 
 
-
 def _build_dataset(tmp_path, name, geometry, header_n_samples: int | None = None):
 
     tmp_path = tmp_path / name
@@ -104,15 +103,18 @@ def _build_dataset(tmp_path, name, geometry, header_n_samples: int | None = None
 
     return tmp_path, all_frame_bytes
 
+
 def test_interrupted_write_odd(odd_dataset_short):
     odd_path, odd_frame_bytes = odd_dataset_short
     odd_reader = LitkeReader(odd_path)
     assert odd_reader.length == sum(len(f) // geometry_odd.frame_bytes for f in odd_frame_bytes)
 
+
 def test_interrupted_write_even(even_dataset_short):
     even_path, even_frame_bytes = even_dataset_short
     even_reader = LitkeReader(even_path)
     assert even_reader.length == sum(len(f) // geometry_even.frame_bytes for f in even_frame_bytes)
+
 
 def test_normal_write_odd(odd_dataset):
     odd_path, odd_frame_bytes = odd_dataset
@@ -128,6 +130,7 @@ def test_normal_write_odd(odd_dataset):
         start = seam-20
         assert (odd_reader.get_data(start, 30) == unpack_frames(b''.join(odd_frame_bytes), geometry_odd)[start:start+30]).all()
 
+
 def test_normal_write_even(even_dataset):
     even_path, even_frame_bytes = even_dataset
     even_reader = LitkeReader(even_path)
@@ -141,11 +144,13 @@ def test_normal_write_even(even_dataset):
         start = seam-20
         assert (even_reader.get_data(start, 30) == unpack_frames(b''.join(even_frame_bytes), geometry_even)[start:start+30]).all()
 
+
 def test_chunked_read_odd(odd_dataset):
     odd_path, odd_frame_bytes = odd_dataset
     odd_reader = LitkeReader(odd_path, chunk_samples = 7)
 
     assert (odd_reader.get_data(0, sum(n_samples)) == unpack_frames(b''.join(odd_frame_bytes), geometry_odd)).all()
+
 
 def test_chunked_read_even(even_dataset):
     even_path, even_frame_bytes = even_dataset
@@ -166,6 +171,7 @@ def test_single_file_read_odd(odd_dataset):
             assert reader.has_ttl_channel
             assert (reader.get_data(0, n_samples[idx]) == unpack_frames(odd_frame_bytes[idx], geometry_odd)).all()
 
+
 def test_single_file_read_even(even_dataset):
     even_path, even_frame_bytes =  even_dataset
     files = sorted([f for f in even_path.iterdir()])
@@ -179,12 +185,14 @@ def test_single_file_read_even(even_dataset):
             assert not reader.has_ttl_channel
             assert (reader.get_data(0, n_samples[idx]) == unpack_frames(even_frame_bytes[idx], geometry_even)).all()
 
+
 def test_overflow(odd_dataset):
     path, _ = odd_dataset
     reader = LitkeReader(path)
 
     with pytest.raises(IndexError, match = 'Samples out of range'):
         reader.get_data(sum(n_samples)-2, 10)
+
 
 def test_negative_start(odd_dataset):
     path, _ = odd_dataset
@@ -193,10 +201,132 @@ def test_negative_start(odd_dataset):
     with pytest.raises(IndexError, match = 'negative sample'):
         reader.get_data(-1, 10)
 
+
 def test_row_major(odd_dataset):
     path, _ = odd_dataset
     reader = LitkeReader(path)
 
     assert (LitkeReader(path, is_row_major=True).get_data(0, 50) == reader.get_data(0,50).T).all() 
 
+
+def test_channel_subset(odd_dataset):
+    path, _ = odd_dataset
+    reader = LitkeReader(path)
+
+    # In order
+    assert (reader.get_data(0, sum(n_samples), channels=[0,2,4]) == reader.get_data(0, sum(n_samples))[:, [0,2,4]]).all()
+    # Out of order returns sorted
+    assert (reader.get_data(0, sum(n_samples), channels=[10,4,2]) == reader.get_data(0, sum(n_samples))[:, [2,4,10]]).all()
+
+def test_channel_subset_over_seam(odd_dataset):
+    path, _ = odd_dataset
+    reader = LitkeReader(path)
+
+    for seam in seams:
+        start = seam - 20
+        assert (reader.get_data(start, 30, channels=[2,4,5]) == reader.get_data(0, sum(n_samples))[start:start+30, [2,4,5]]).all()
+
+def test_channel_subset_chunked(odd_dataset):
+    path, _ = odd_dataset
+    chunked_reader = LitkeReader(path, chunk_samples = 7)
+    full_reader = LitkeReader(path)
+
+    assert (chunked_reader.get_data(0, sum(n_samples), channels=[1,2,4]) == full_reader.get_data(0, sum(n_samples), channels=[1,2,4])).all()
+
+def test_get_data_for_electrode(odd_dataset):
+    path, _ = odd_dataset
+    col_major_reader = LitkeReader(path)
+    row_major_reader = LitkeReader(path, is_row_major=True)
+    electrode = 1
+
+    assert (col_major_reader.get_data_for_electrode(electrode, 0, sum(n_samples)) == col_major_reader.get_data(0, sum(n_samples))[:, electrode]).all()
+    assert (row_major_reader.get_data_for_electrode(electrode, 0, sum(n_samples)) == row_major_reader.get_data(0, sum(n_samples))[electrode, :]).all()
+    assert (col_major_reader.get_data_for_electrode(electrode, 0, sum(n_samples)).T == row_major_reader.get_data(0, sum(n_samples))[electrode, :]).all()
+    assert (row_major_reader.get_data_for_electrode(electrode, 0, sum(n_samples)).T == col_major_reader.get_data(0, sum(n_samples))[:, electrode]).all()
+
+def test_ttl_output(odd_dataset):
+    path, _ = odd_dataset
+    expected_value = 10
+    reader = LitkeReader(path)
+
+    assert (reader.get_data(0, sum(n_samples), channels=0) == expected_value).all()
+    assert (reader.get_data_for_electrode(0, 0, sum(n_samples)) == expected_value).all()
+
+def test_shared_pair_odd(odd_dataset):
+    path, _ = odd_dataset
+    reader = LitkeReader(path)
+
+    assert (reader.get_data(0, sum(n_samples), channels=[1,2]) == reader.get_data(0, sum(n_samples))[:, [1,2]]).all()
+
+def test_shared_pair_even(even_dataset):
+    path, _ = even_dataset
+    reader = LitkeReader(path)
+
+    assert (reader.get_data(0, sum(n_samples), channels=[0,1]) == reader.get_data(0, sum(n_samples))[:, [0,1]]).all()
+
+def test_last_channel_odd(odd_dataset):
+    path, _ = odd_dataset
+    reader = LitkeReader(path)
+
+    assert (reader.get_data(0, sum(n_samples), channels = geometry_odd.num_channels-1).squeeze() == reader.get_data(0, sum(n_samples))[:, -1]).all()
+
+def test_last_channel_even(even_dataset):
+    path, _ = even_dataset
+    reader = LitkeReader(path)
+
+    assert (reader.get_data(0, sum(n_samples), channels = geometry_even.num_channels-1).squeeze() == reader.get_data(0, sum(n_samples))[:, -1]).all()
+
+def test_float_channel_okay():
+
+    scalar = validate_and_sort_channels(channels = 7)
+    integer_floats = validate_and_sort_channels(channels = [1.0, 2.0])
+    numpy_integer = validate_and_sort_channels(channels = np.int64(7))
+
+    assert all(isinstance(v, int) for v in scalar)
+    assert all(isinstance(v, int) for v in integer_floats)
+    assert all(isinstance(v, int) for v in numpy_integer)
+
+
+def test_wrong_channel_type(odd_dataset):
+    path, _ = odd_dataset
+    reader = LitkeReader(path)
+
+    with pytest.raises(TypeError, match = 'must be a number'):
+        reader.get_data(0, sum(n_samples), channels = [1, 'e', 2])
+
+
+def test_bad_channel_value(odd_dataset):
+    path, _ = odd_dataset
+    reader = LitkeReader(path)
+
+    with pytest.raises(ValueError, match = 'must be integers'):
+        reader.get_data(0, sum(n_samples), channels = [1, 3.2, 2])
+
+
+def test_duplication_warning(odd_dataset):
+    path, _ = odd_dataset
+    reader = LitkeReader(path)
+
+    with pytest.warns(UserWarning, match='duplicate channels'):
+        output = reader.get_data(0, sum(n_samples), channels=[1,1,2,3])
+
+    assert output.shape[1] == 3
+
+
+def test_channel_out_of_range_odd(odd_dataset):
+
+    path, _ = odd_dataset
+    reader = LitkeReader(path)
+    
+    with pytest.raises(ValueError, match='Channel must be between'):
+        reader.get_data(0, sum(n_samples), channels=[1,2,geometry_odd.num_channels])
+
+
+def test_channel_out_of_range_even(even_dataset):
+
+    path, _ = even_dataset
+    reader = LitkeReader(path)
+    
+    with pytest.raises(ValueError, match='Channel must be between'):
+        reader.get_data(0, sum(n_samples), channels=[1,2,geometry_even.num_channels])
 

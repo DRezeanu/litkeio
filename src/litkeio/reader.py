@@ -25,7 +25,7 @@ class LitkeReader:
 
         if not bin_files:
             raise IOError(
-                f'No files in bin file directory.'
+                'No files in bin file directory.'
             )
 
         self.header_file = bin_files[0]
