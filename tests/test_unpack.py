@@ -1,8 +1,7 @@
 from litkeio.unpack import unpack_frames
 import random
 import numpy as np
-from litkeio.layout import ArrayGeometry, get_array_geometry
-from litkeio.header import Header, parse_header
+from litkeio.layout import get_array_geometry
 import pytest
 from test_layout import make_header_obj
 

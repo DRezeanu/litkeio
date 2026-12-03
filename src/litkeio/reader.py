@@ -1,7 +1,7 @@
 from pathlib import Path
 from litkeio.header import parse_header
 from litkeio.layout import get_array_geometry, frame_count
-from litkeio.unpack import unpack_frames
+from litkeio.unpack import unpack_frames, unpack_channels, validate_and_sort_channels
 import numpy as np
 
 class LitkeReader:
@@ -91,6 +91,9 @@ class LitkeReader:
                 'Cannot start at a negative sample number.'
             )
 
+        if channels is not None:
+            channels = validate_and_sort_channels(channels)
+            
         n_cols = self.num_channels if channels is None else len(channels)
         output = np.empty((num_samples, n_cols), dtype=np.int16)
         start_file_idx = np.searchsorted(self.sample_number_list, start_sample_num, side='right')
@@ -131,9 +134,7 @@ class LitkeReader:
                     if channels is None:
                         output[row : row+to_read] = unpack_frames(raw_bytes, self.geometry)
                     else:
-                        raise NotImplementedError(
-                            f'Span decode not yet implemented.'
-                        )
+                        output[row: row+to_read] = unpack_channels(raw_bytes, self.geometry, channels)
 
 
         if self.is_row_major:

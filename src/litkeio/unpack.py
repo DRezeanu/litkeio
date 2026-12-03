@@ -80,18 +80,36 @@ def unpack_frames(
 def unpack_channels(
     raw_bytes: bytes | bytearray | memoryview,
     geometry: ArrayGeometry,
-    channels: int | list[int],
+    channels: int | float | list[int] | list[float],
 ):
-    channels = _validate_channels(channels)
+    """Decode data from one more more channels into int16 samples, output shape (n_frames, len(channels)).
 
-    if len(set(channels)) < len(channels):
-        warn(
-            f'Found duplicate channels in channel list: {channels}. '
-            'Only pulling each channel once.'
-        )
-        channels = sorted(list(set(channels)))
-    else:
-        channels = sorted(channels)
+    Notes:
+        Channels are validated, deduplicated, and sorted (e.g. channels=[1, 5, 23, 4.0, 5] is 
+            validated and sorted into [1, 4, 5, 23]
+        Requires len(raw_bytes) modulo geometry.frame_bytes to == 0.
+        Empty input returns shape (0, len(channels)).
+        If channel 0 is included in an odd-type array, that channel holds TTL data (no -2048 offset).
+
+    Args:
+        raw_bytes (bytes | bytearray | memoryview): byte data from whole frames only (no header).
+            This means one subfile's frame region or concatenated frame regions across files.
+
+        geometry (ArrayGeometry): dataclass instance holding info about the array's byte order,
+            derived based on array_id.
+
+        channels (int, float, list[int], list[float]): A number of list of numbers indicating
+            which channels to unpack from the raw data.
+
+    Returns:
+        np.ndarray: Array of np.int16 values arranged as (n_frames, len(channels)). On arrays with
+            a TTL channel, if channel 0 is included, out[:, 0] is the ttl output.
+
+    Raises:
+        ValueError: if geometry.frame_bytes doesn't divide evenly into raw_bytes
+    """
+
+    channels = validate_and_sort_channels(channels)
 
     spans = [get_channel_span(geometry, channel) for channel in channels]
 
@@ -137,21 +155,38 @@ def _check_buffer(
         )
 
 
-def _validate_channels(
+def validate_and_sort_channels(
     channels
 ) -> list[int]:
 
     if isinstance(channels, numbers.Real):
-        channels = [float(channels)]
+        channels = [channels]
 
     output = []
     for c in channels:
+        if not isinstance(c, numbers.Real):
+            raise TypeError(
+                f'All channels must be a number, got {c!r}'
+            )
+
+        c = float(c)
+
         if not c.is_integer():
             raise ValueError(
                 f'All channels must be integers. Got {c} in {channels}.'
             )
 
         output.append(int(c))
+
+
+    if len(set(output)) < len(output):
+        warn(
+            f'Found duplicate channels in channel list: {output}. '
+            'Only pulling each channel once.'
+        )
+        output = sorted(list(set(output)))
+    else:
+        output = sorted(output)
         
     return output
 
