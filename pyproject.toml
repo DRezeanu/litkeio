@@ -18,7 +18,11 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest",
+    "vision-utils",
 ]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/litkeio"]
+
+[tool.uv.sources]
+vision-utils = { path = "../retinanalysis/lib/artificial-retina-software-pipeline/utilities" }

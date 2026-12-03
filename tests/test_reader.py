@@ -107,14 +107,53 @@ def _build_dataset(tmp_path, name, geometry, header_n_samples: int | None = None
 def test_real_dataset_full_and_subset(real_bin_dir):
     reader = LitkeReader(Path(real_bin_dir))
     samples = min(reader.length, 100_000)
+    subset = [0, 1, 2, 100, 512]
     
+    assert reader.length == sum([h.stat().st_size for h in reader.handles]) // reader.geometry.frame_bytes
     assert reader.array_id == 504
     assert reader.num_channels == 513
     assert reader.num_electrodes == 512
     assert reader.has_ttl_channel
     assert reader.geometry.frame_bytes == 770
 
-    assert reader.length == sum([h.stat().st_size for h in reader.handles])
+    full = reader.get_data(0, samples)
+    partial = reader.get_data(0, samples, channels=subset)
+    assert (partial == full[:, subset]).all()
+
+    chunked = LitkeReader(Path(real_bin_dir), chunk_samples = 997).get_data(0, samples)
+    assert (chunked == full).all()
+
+def test_real_dataset_seam_reads(real_bin_dir):
+    reader = LitkeReader(Path(real_bin_dir))
+    seams = reader.sample_number_list[:-1]
+    subset = [0, 1, 2, 100, 512]
+
+    for seam in seams:
+        start = seam - 1000
+        n = 5_000
+        full_data = reader.get_data(start, n)
+        partial_data = reader.get_data(start, n, subset)
+
+        assert full_data.shape == (n, reader.num_channels)
+        assert partial_data.shape == (n, len(subset))
+        assert (partial_data == full_data[:, subset]).all()
+
+def test_real_dataset_overflow(real_bin_dir):
+    reader = LitkeReader(real_bin_dir)
+    eof = reader.sample_number_list[-1]
+
+    n = 10_000
+    start = eof - (n-1)
+
+    with pytest.raises(IndexError, match='out of range'):
+        reader.get_data(start, n)
+
+def test_real_dataset_bad_electrode(real_bin_dir):
+    reader = LitkeReader(real_bin_dir)
+    
+    n = min(reader.length, 100_000)
+    with pytest.raises(ValueError, match='Channel must be between'):
+        reader.get_data(0, n, channels=reader.num_channels)
 
 
 def test_interrupted_write_odd(odd_dataset_short):
@@ -139,7 +178,6 @@ def test_normal_write_odd(odd_dataset):
     assert odd_reader.has_ttl_channel
     assert (odd_reader.get_data(0, sum(n_samples)) == unpack_frames(b''.join(odd_frame_bytes), geometry_odd)).all()
     for seam in seams:
-        print(seam)
         start = seam-20
         assert (odd_reader.get_data(start, 30) == unpack_frames(b''.join(odd_frame_bytes), geometry_odd)[start:start+30]).all()
 
