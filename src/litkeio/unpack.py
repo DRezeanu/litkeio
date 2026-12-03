@@ -1,5 +1,7 @@
+import numbers
+from warnings import warn
 import numpy as np
-from litkeio.layout import ArrayGeometry
+from litkeio.layout import ArrayGeometry, get_channel_span
 
 def unpack_frames(
     raw_bytes: bytes | bytearray | memoryview,
@@ -29,11 +31,7 @@ def unpack_frames(
 
     buffer = np.frombuffer(raw_bytes, dtype=np.uint8) # the buffer is made up of 8-bit integers
 
-    if buffer.size % geometry.frame_bytes != 0:
-        raise ValueError(
-            f"Geometry and raw_bytes don't match. Expected {geometry.frame_bytes} per frame, "
-            f"but buffer.size / frame_bytes = {buffer.size / geometry.frame_bytes:.2f}"
-        )
+    _check_buffer(buffer, geometry.frame_bytes)
 
     n_frames = buffer.size // geometry.frame_bytes
     byte_matrix = buffer.reshape(n_frames, geometry.frame_bytes)
@@ -77,11 +75,84 @@ def unpack_frames(
         out[:, 0:None:2] = first12 - 2048
         out[:, 1:None:2] = second12 - 2048
 
+    return out
+
+def unpack_channels(
+    raw_bytes: bytes | bytearray | memoryview,
+    geometry: ArrayGeometry,
+    channels: int | list[int],
+):
+    channels = _validate_channels(channels)
+
+    if len(set(channels)) < len(channels):
+        warn(
+            f'Found duplicate channels in channel list: {channels}. '
+            'Only pulling each channel once.'
+        )
+        channels = sorted(list(set(channels)))
+    else:
+        channels = sorted(channels)
+
+    spans = [get_channel_span(geometry, channel) for channel in channels]
+
+    buffer = np.frombuffer(raw_bytes, dtype=np.uint8)
+
+    _check_buffer(buffer, geometry.frame_bytes)
+
+    n_frames = buffer.size // geometry.frame_bytes
+    byte_matrix = np.reshape(buffer, (n_frames, geometry.frame_bytes))
+
+    out = np.empty((n_frames, len(channels)), dtype=np.int16)
+    for idx, (s, _, kind) in enumerate(spans):
+        column_0 = byte_matrix[:, s]
+        column_1 = byte_matrix[:, s+1]
+
+        if kind == 'RAW16':
+            vals = (column_0.astype(np.int32) << 8 | column_1).astype(np.int16)
+            out[:, idx] = vals
+        elif kind == 'FIRST12':
+            vals = (column_0.astype(np.int16) << 4) | (column_1 >> 4)
+            out[:, idx] = vals - 2048
+        elif kind == 'SECOND12':
+            vals = ((column_0 & 0xF).astype(np.int16) << 8) | column_1
+            out[:, idx] = vals - 2048
+        else:
+            raise ValueError(
+                'Decoded kind must be either RAW16, FIRST12, or SECOND12. '
+                f'Got {kind} for channel {channels[idx]}.'
+            )
 
     return out
 
 
+def _check_buffer(
+    buffer: np.ndarray,
+    frame_bytes: int,
+) -> None:
+
+    if buffer.size % frame_bytes != 0:
+        raise ValueError(
+            f"Geometry and raw_bytes don't match. Expected {frame_bytes} per frame, "
+            f"but buffer.size / frame_bytes = {buffer.size / frame_bytes:.2f}"
+        )
 
 
+def _validate_channels(
+    channels
+) -> list[int]:
+
+    if isinstance(channels, numbers.Real):
+        channels = [float(channels)]
+
+    output = []
+    for c in channels:
+        if not c.is_integer():
+            raise ValueError(
+                f'All channels must be integers. Got {c} in {channels}.'
+            )
+
+        output.append(int(c))
+        
+    return output
 
 
