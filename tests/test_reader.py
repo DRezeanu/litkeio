@@ -1,3 +1,4 @@
+from pathlib import Path
 from litkeio.reader import LitkeReader, validate_and_sort_channels
 from litkeio.header import encode_entry
 from litkeio.layout import ArrayGeometry
@@ -102,6 +103,18 @@ def _build_dataset(tmp_path, name, geometry, header_n_samples: int | None = None
             f.write(file_bytes)
 
     return tmp_path, all_frame_bytes
+
+def test_real_dataset_full_and_subset(real_bin_dir):
+    reader = LitkeReader(Path(real_bin_dir))
+    samples = min(reader.length, 100_000)
+    
+    assert reader.array_id == 504
+    assert reader.num_channels == 513
+    assert reader.num_electrodes == 512
+    assert reader.has_ttl_channel
+    assert reader.geometry.frame_bytes == 770
+
+    assert reader.length == sum([h.stat().st_size for h in reader.handles])
 
 
 def test_interrupted_write_odd(odd_dataset_short):
