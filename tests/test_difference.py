@@ -1,9 +1,9 @@
 from pathlib import Path
 import pytest
 import numpy as np
-bin2py = pytest.importorskip('bin2py')
-from bin2py import PyBinFileReader
 from litkeio.reader import LitkeReader
+bin2py = pytest.importorskip('bin2py') # noqa: E402
+from bin2py import PyBinFileReader # noqa: E402
 
 electrodes = [0, 1, 2, 100, 511, 512]
 
