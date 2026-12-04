@@ -380,3 +380,29 @@ def test_channel_out_of_range_even(even_dataset):
     with pytest.raises(ValueError, match='Channel must be between'):
         reader.get_data(0, sum(n_samples), channels=[1,2,geometry_even.num_channels])
 
+def test_with_block(odd_dataset, even_dataset):
+    odd_path, odd_frame_bytes = odd_dataset
+    even_path, even_frame_bytes = even_dataset
+
+    for path, frame_bytes, geom in [(odd_path, odd_frame_bytes, geometry_odd), (even_path, even_frame_bytes, geometry_even)]:
+        with LitkeReader(path) as reader:
+            assert reader.length == sum(len(f) // geom.frame_bytes for f in frame_bytes)
+            assert reader.array_id == geom.array_id
+            assert reader.num_electrodes == geom.num_electrodes
+            assert reader.has_ttl_channel == geom.has_ttl_channel
+            assert (reader.get_data(0, sum(n_samples)) == unpack_frames(b''.join(frame_bytes), geom)).all()
+            for seam in seams:
+                start = seam-20
+                assert (reader.get_data(start, 30) == unpack_frames(b''.join(frame_bytes), geom)[start:start+30]).all()
+
+def test_close(odd_dataset, even_dataset):
+
+    odd_path, _ = odd_dataset
+    even_path, _ = even_dataset
+
+    for path in (odd_path, even_path):
+        reader = LitkeReader(path)
+        reader.close()
+        with pytest.raises(ValueError, match='closed'):
+            reader.get_data(0, sum(n_samples))
+

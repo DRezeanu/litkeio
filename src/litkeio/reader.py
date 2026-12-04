@@ -51,6 +51,8 @@ class LitkeReader:
                 else:
                     self.sample_number_list.append(self.sample_number_list[i-1] + frame_count(self.handles[i].stat().st_size, self.geometry))
 
+        self._closed = False
+
 
     @property
     def num_electrodes(self) -> int:
@@ -78,6 +80,11 @@ class LitkeReader:
         num_samples: int,
         channels=None,
     ) -> np.ndarray:
+
+        if self._closed:
+            raise ValueError(
+                'This instance of LitkeReader has been closed. Cannot read data.'
+            )
 
         # Check bounds
         end_sample_num = start_sample_num + num_samples
@@ -150,9 +157,25 @@ class LitkeReader:
         num_samples: int,
     ) -> np.ndarray:
 
+        if self._closed:
+            raise ValueError(
+                'This instance of LitkeReader has been closed. Cannot read data.'
+            )
+
         if self.is_row_major:
             output = self.get_data(start_sample_num, num_samples, channels = [electrode_num])[0,:]
         else:
             output = self.get_data(start_sample_num, num_samples, channels = [electrode_num])[:,0]
 
         return output
+
+
+    def close(self):
+        self._closed = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+

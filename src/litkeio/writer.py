@@ -3,6 +3,7 @@ import numpy as np
 from litkeio.layout import get_array_geometry
 from litkeio.header import Header, header_to_bytes
 from litkeio.pack import pack_frames
+from dataclasses import replace
 
 class LitkeWriter:
 
@@ -38,7 +39,10 @@ class LitkeWriter:
                 'This instance of LitkeWriter is closed, cannot write samples.'
             )
 
+
         n_samples = data_array.shape[0]
+        out_header = replace(self.header, n_samples=n_samples)
+
         n_files = np.ceil(n_samples / self.bin_file_n_samples).astype(int)
 
         starts = np.arange(0, n_samples, self.bin_file_n_samples)
@@ -53,7 +57,7 @@ class LitkeWriter:
                     f'{file_path} already exists. Overwrite not permitted.'
                 )
 
-            header_bytes = header_to_bytes(self.header) if f_num == 0 else b''
+            header_bytes = header_to_bytes(out_header) if f_num == 0 else b''
             frame_bytes = pack_frames(data_array[starts[f_num]:ends[f_num]], self.geometry)
 
             file_bytes = header_bytes+frame_bytes
