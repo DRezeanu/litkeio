@@ -1,6 +1,7 @@
 from io import BytesIO
 from pathlib import Path
 from litkeio.header import encode_entry, parse_header
+import io
 import pytest
 import random
 
@@ -29,6 +30,36 @@ dataset_payload = dataset_id.encode('utf-8')
 trigger_v2_payload = trigger_v2.to_bytes(16, 'big')
 n_samples_payload = n_samples.to_bytes(4, 'big')
 
+def make_header_obj(
+    array_id: int,
+    num_electrodes: int,
+):
+    time_base = 1
+    seconds = 59
+    format = 129
+    comment = 'test_comment'
+    if len(comment) % 2 != 0:
+        comment += ' '
+    sample_rate = 20_000
+    dataset_id = 'test_dataset'
+    n_samples = 999
+    trigger_v2 = b'\x00'*16
+
+    entries = [
+        encode_entry(1, time_base.to_bytes(4, 'big')+seconds.to_bytes(8, 'big')),
+        encode_entry(2, comment.encode('utf-8')),
+        encode_entry(3, format.to_bytes(4, 'big')),
+        encode_entry(4, num_electrodes.to_bytes(4, 'big') + array_id.to_bytes(4, 'big')),
+        encode_entry(5, sample_rate.to_bytes(4, 'big')),
+        encode_entry(8, trigger_v2),
+        encode_entry(7, dataset_id.encode('utf-8')),
+        encode_entry(499, n_samples.to_bytes(4, 'big')),
+    ]
+
+    header_bytes = make_header(*entries)
+    return parse_header(io.BytesIO(header_bytes))
+
+
 def make_standard_entries() -> list[bytes]:
 
     entries = [
@@ -46,12 +77,14 @@ def make_standard_entries() -> list[bytes]:
 
     return entries
 
+
 def make_header(*entries) -> bytes:
     body = b''.join(entries)
     header_length = 12+len(body)
     t0 = encode_entry(0, header_length.to_bytes(4, 'big'))
 
     return t0 + body
+
 
 def test_scrambled_order():
     entries = make_standard_entries()

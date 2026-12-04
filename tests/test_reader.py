@@ -2,14 +2,13 @@ from pathlib import Path
 from litkeio.reader import LitkeReader, validate_and_sort_channels
 from litkeio.header import encode_entry
 from litkeio.layout import ArrayGeometry
-from test_header import make_header
+from test_header import make_header, make_header_obj
 from test_unpack import (
     pack_frame,
     unpack_frames,
     create_groups,
     geometry_even,
     geometry_odd,
-    make_header_obj,
 )
 import pytest
 import numpy as np

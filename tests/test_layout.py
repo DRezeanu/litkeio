@@ -1,25 +1,6 @@
 from litkeio.layout import get_array_geometry, get_channel_span
-from litkeio.header import Header
 import pytest
-
-def make_header_obj(
-    array_id: int,
-    num_electrodes: int,
-):
-
-    return Header(
-        time_base=1,
-        seconds=59,
-        format = 128,
-        comment = 'test_comment',
-        num_electrodes=num_electrodes,
-        array_id=array_id,
-        sample_rate=20_000,
-        dataset_id='test_dataset',
-        n_samples=999,
-        header_length=0,
-        trigger_v2=b'\x00'*16,
-    )
+from test_header import make_header_obj
 
 
 def test_504_geometry():

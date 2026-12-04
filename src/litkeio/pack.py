@@ -6,6 +6,12 @@ def pack_frames(
     geometry: ArrayGeometry
 ) -> bytes:
 
+    if data.ndim != 2:
+        raise ValueError(
+            'Data must be in the shape (n_samples, n_channels). '
+            f'Got {data.shape}.'
+        )
+
     if data.shape[1] != geometry.num_channels:
         raise ValueError(
             'Input data must be shaped (n_samples, n_channels). '

@@ -3,7 +3,7 @@ import random
 import numpy as np
 from litkeio.layout import get_array_geometry
 import pytest
-from test_layout import make_header_obj
+from test_header import make_header_obj
 
 geometry_odd = get_array_geometry(make_header_obj(504, 513))
 geometry_even = get_array_geometry(make_header_obj(1501, 520))
