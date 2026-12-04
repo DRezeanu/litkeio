@@ -2,6 +2,10 @@ from typing import BinaryIO
 from warnings import warn
 from dataclasses import dataclass
 
+# Mirrors bin2py, but we can handle any header order
+# as long as tag 0 is first and 499 is last
+tag_order = [0, 1, 2, 3, 4, 5, 8, 7, 499]
+
 @dataclass(slots=True, frozen=True)
 class Header:
     time_base: int
@@ -118,6 +122,43 @@ def parse_header(stream: BinaryIO) -> Header:
         header_length=header_length,
         trigger_v2=trigger_v2,
     )
+
+def header_to_bytes(header: Header) -> bytes:
+
+    t1_payload = header.time_base.to_bytes(4, 'big') + header.seconds.to_bytes(8, 'big')
+    if len(header.comment) % 2 == 0:
+        t2_payload = header.comment.encode('utf-8')
+    else:
+        t2_payload = f'{header.comment} '.encode('utf-8')
+
+    t3_payload = header.format.to_bytes(4, 'big')
+    t4_payload = header.num_electrodes.to_bytes(4, 'big') + header.array_id.to_bytes(4, 'big')
+    t5_payload = header.sample_rate.to_bytes(4, 'big')
+    t7_payload = header.dataset_id.encode('utf-8')
+    t499_payload = header.n_samples.to_bytes(4, 'big')
+
+    entries = [
+        encode_entry(1, t1_payload),
+        encode_entry(2, t2_payload),
+        encode_entry(3, t3_payload),
+        encode_entry(4, t4_payload),
+        encode_entry(5, t5_payload),
+    ]
+
+    if header.trigger_v2:
+        entries.append(encode_entry(8, header.trigger_v2))
+
+    entries += [
+        encode_entry(7, t7_payload),
+        encode_entry(499, t499_payload),
+    ]
+
+    body = b''.join(entries)
+    header_length = 12 + len(body)
+    t0_payload = header_length.to_bytes(4, 'big')
+    t0 = encode_entry(0, t0_payload)
+
+    return t0 + body
 
 
 def _check_size(
