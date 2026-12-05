@@ -1,3 +1,5 @@
+"""Parse and serialize the tag-length-value header at the start of subfile 0."""
+
 from typing import BinaryIO
 from warnings import warn
 from dataclasses import dataclass
@@ -8,6 +10,23 @@ tag_order = [0, 1, 2, 3, 4, 5, 8, 7, 499]
 
 @dataclass(slots=True, frozen=True)
 class Header:
+    """Parsed .bin header fields.
+
+    Attributes:
+        time_base: Time base from the TIME tag (1).
+        seconds: Seconds from the TIME tag (1).
+        format: Format code (tag 3).
+        comment: UTF-8 comment (tag 2).
+        num_electrodes: Channel count as stored in the header, TTL channel included
+            (513 or 520).
+        array_id: Array ID (tag 4). Informational; layout depends on num_electrodes.
+        sample_rate: Sampling frequency in Hz (tag 5).
+        dataset_id: Dataset identifier (tag 7).
+        n_samples: Sample count (tag 499). Can exceed the true count on
+            interrupted recordings.
+        header_length: Header length in bytes; frames start here in subfile 0.
+        trigger_v2: Raw trigger v2 payload (tag 8), carried through unparsed.
+    """
     time_base: int
     seconds: int
     format: int
@@ -22,6 +41,7 @@ class Header:
 
 
 def read_bytes(stream: BinaryIO, n_bytes: int) -> bytes:
+    """Read exactly n_bytes or raise EOFError."""
     data = stream.read(n_bytes)
     if len(data) != n_bytes:
         raise EOFError(f'Expected {n_bytes} bytes, but got {len(data)}')
@@ -29,15 +49,32 @@ def read_bytes(stream: BinaryIO, n_bytes: int) -> bytes:
     return data
 
 def read_u32(stream: BinaryIO) -> int:
+    """Read a big-endian uint32."""
     return int.from_bytes(read_bytes(stream, 4), 'big')
 
 def read_u64(stream: BinaryIO) -> int:
+    """Read a big-endian uint64."""
     return int.from_bytes(read_bytes(stream, 8), 'big')
 
 def encode_entry(tag: int, payload: bytes) -> bytes:
+    """Encode one TLV entry: uint32 tag, uint32 size, payload."""
     return tag.to_bytes(4, 'big') + len(payload).to_bytes(4, 'big') + payload
 
 def parse_header(stream: BinaryIO) -> Header:
+    """Parse a header from the start of subfile 0.
+
+    Tags may appear in any order after tag 0; parsing stops at tag 499.
+
+    Args:
+        stream: Binary stream positioned at byte 0 of subfile 0.
+
+    Returns:
+        Header: The parsed fields.
+
+    Raises:
+        ValueError: If the first tag is not 0 or a fixed-size tag has the wrong size.
+        EOFError: If the stream ends mid-header.
+    """
     tag = read_u32(stream)
     size = read_u32(stream)
     
@@ -124,7 +161,14 @@ def parse_header(stream: BinaryIO) -> Header:
     )
 
 def header_to_bytes(header: Header) -> bytes:
+    """Serialize a Header to bytes, recomputing header_length.
 
+    Args:
+        header: Header to encode. The stored header_length is ignored.
+
+    Returns:
+        bytes: The full header, tag 0 through tag 499.
+    """
     t1_payload = header.time_base.to_bytes(4, 'big') + header.seconds.to_bytes(8, 'big')
     if len(header.comment) % 2 == 0:
         t2_payload = header.comment.encode('utf-8')
@@ -166,6 +210,7 @@ def _check_size(
     size: int,
     expected_size: int,
 ) -> None:
+    """Raise ValueError if a tag's size field differs from expected_size."""
     if size != expected_size:
         raise ValueError(
             f'Wrong size for {name} data. Expected {expected_size} but got {size}'

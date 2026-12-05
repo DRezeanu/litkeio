@@ -34,12 +34,12 @@ def create_groups(n_groups: int, seed: int = 0) -> list[tuple]:
     return data
 
 
-def pack_frame(groups: list[tuple[int, int]], ttl: int, has_ttl: bool) -> bytes | bytearray:
+def pack_frame(groups: list[tuple[int, int]], ttl: int, raw_ttl: bool) -> bytes | bytearray:
 
     byte_groups = [pack_group(s1, s2) for s1, s2 in groups]
     raw_bytes = b''.join(byte_groups)
 
-    if has_ttl:
+    if raw_ttl:
         ttl_bytes = int(ttl).to_bytes(2, 'big', signed=True)
         frame = ttl_bytes + raw_bytes
     else:
@@ -56,9 +56,9 @@ def test_wrong_length_raw_bytes():
 
     g0 = b'\x0F'
     
-    for has_ttl, geom in array_combinations:
+    for raw_ttl, geom in array_combinations:
         groups = create_groups(geom.n_groups)
-        frame = pack_frame(groups, ttl=10, has_ttl=has_ttl)
+        frame = pack_frame(groups, ttl=10, raw_ttl=raw_ttl)
         bad_frame = g0 + frame
 
         with pytest.raises(ValueError, match='Geometry and raw_bytes'):
@@ -66,16 +66,16 @@ def test_wrong_length_raw_bytes():
 
 def test_single_frame():
 
-    for has_ttl, geom in array_combinations:
+    for raw_ttl, geom in array_combinations:
 
         groups = create_groups(geom.n_groups)
         first = [f12 for f12, _ in groups]
         second = [s12 for _, s12 in groups]
 
-        frame = pack_frame(groups, ttl = 10, has_ttl=has_ttl)
+        frame = pack_frame(groups, ttl = 10, raw_ttl=raw_ttl)
         output = unpack_frames(frame, geom)
 
-        if has_ttl:
+        if raw_ttl:
             assert output[:, 0] == 10
             assert (output[:, 1:None:2] == np.array(first)[None, :]).all()
             assert (output[:, 2:None:2] == np.array(second)[None, :]).all()
@@ -88,7 +88,7 @@ def test_multi_frame():
 
     n_frames = 10
 
-    for has_ttl, geom in array_combinations:
+    for raw_ttl, geom in array_combinations:
 
         frames = b''
         first = []
@@ -98,7 +98,7 @@ def test_multi_frame():
             first.append([f12 for f12, _ in groups])
             second.append([s12 for _, s12 in groups])
 
-            current_frame = pack_frame(groups, ttl=10, has_ttl=has_ttl)
+            current_frame = pack_frame(groups, ttl=10, raw_ttl=raw_ttl)
             if frame == 0:
                 frames = current_frame
             else:
@@ -111,7 +111,7 @@ def test_multi_frame():
 
         output = unpack_frames(frames, geom)
 
-        if has_ttl:
+        if raw_ttl:
             ttl = np.array([10 for _ in range(n_frames)])
             assert (output[:, 0] == np.array(ttl)[:, None]).all()
             assert (output[:, 1:None:2] == np.array(first)).all()
@@ -154,7 +154,7 @@ def test_all_literal():
         zeros_out = unpack_frames(all_zeros, geom)
         ones_out = unpack_frames(all_ones, geom)
 
-        if geom.has_ttl_channel:
+        if geom.raw_ttl_channel:
             assert zeros_out.shape == (1,513) and zeros_out.dtype == np.int16
             assert ones_out.shape == (1,513) and ones_out.dtype == np.int16
             assert zeros_out[:,0] == 0 # TTL sign bit

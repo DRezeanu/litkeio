@@ -1,46 +1,60 @@
+"""Frame layout for each supported board, chosen by channel count."""
+
 from dataclasses import dataclass
 from litkeio.header import Header
 from typing import Literal
 
 @dataclass(slots=True, frozen=True)
 class ArrayGeometry:
+    """Frame layout for one recording.
+
+    Channel 0 is always the TTL channel.
+
+    Attributes:
+        array_id: Array ID from the header. Informational only.
+        num_channels: Channels per frame, TTL included (513 or 520).
+        num_electrodes: Electrode channels, TTL excluded (512 or 519).
+        frame_bytes: Bytes per frame (770 or 780).
+        n_groups: 3-byte groups per frame, two 12-bit channels each.
+        raw_ttl_channel: True if channel 0 is a raw int16 (512 board); False if
+            it is 12-bit packed like the other channels (519 board).
+    """
     array_id: int
     num_channels: int
     num_electrodes: int
     frame_bytes: int
     n_groups: int
-    has_ttl_channel: bool
+    raw_ttl_channel: bool
 
 def get_array_geometry(header: Header) -> ArrayGeometry:
+    """Build the frame layout from a header's channel count.
+
+    Args:
+        header: Parsed header.
+
+    Returns:
+        ArrayGeometry: Layout for 513 channels (512 board) or 520 channels (519 board).
+
+    Raises:
+        ValueError: If the channel count is neither 513 nor 520.
+    """
     array_id = header.array_id
     num_channels = header.num_electrodes
+    num_electrodes = num_channels-1
 
-    if array_id == 504:
-        if num_channels != 513:
-            raise ValueError(
-                f'Expected 513 channels for array id {array_id}. '
-                f'Got {num_channels}.'
-            )
-        num_electrodes = num_channels-1
+    if num_channels == 513:
         frame_bytes = 770
         n_groups = 256
-        has_ttl_channel = True
-    elif array_id == 1501 or array_id == 1601:
-        if num_channels != 520:
-            raise ValueError(
-                f'Expected 520 channels for array id {array_id}. '
-                f'Got {num_channels}.'
-            )
-        num_electrodes = num_channels
+        raw_ttl_channel = True
+    elif num_channels == 520:
         frame_bytes = 780
         n_groups = 260
-        has_ttl_channel = False
+        raw_ttl_channel = False
     else:
         raise ValueError(
-            'Unrecognized array ID. '
-            f'Must be either 504, 1501 or 1601. Got {array_id}'
+            'Unrecognized channel count. '
+            f'Must be either 513 or 520. Got {num_channels}'
         )
-
 
     return ArrayGeometry(
         array_id = array_id,
@@ -48,7 +62,7 @@ def get_array_geometry(header: Header) -> ArrayGeometry:
         num_electrodes=num_electrodes,
         frame_bytes=frame_bytes,
         n_groups=n_groups,
-        has_ttl_channel=has_ttl_channel,
+        raw_ttl_channel=raw_ttl_channel,
     )
 
 
@@ -56,15 +70,26 @@ def get_channel_span(
     geometry: ArrayGeometry,
     channel: int,
 ) -> tuple[int, int, Literal['RAW16', 'FIRST12', 'SECOND12']]:
+    """Locate one channel's bytes within a frame.
 
+    Args:
+        geometry: Frame layout.
+        channel: Channel index, 0 to num_channels - 1.
 
+    Returns:
+        tuple: (start, end, kind). Frame bytes [start, end) hold the value; kind
+        is 'RAW16' (raw int16), 'FIRST12' or 'SECOND12' (slot within a 3-byte group).
+
+    Raises:
+        ValueError: If channel is out of range.
+    """
     if not 0 <= channel < geometry.num_channels:
         raise ValueError(
             f'Channel must be between 0 and {geometry.num_channels}. '
             f'Got {channel}.'
         )
 
-    if geometry.has_ttl_channel:
+    if geometry.raw_ttl_channel:
         group = (channel-1)//2
         k = 2 + 3*group
         if channel == 0:
@@ -102,7 +127,16 @@ def frame_count(
     geometry: ArrayGeometry,
     header_size: int = 0,
 ) -> int:
+    """Count whole frames in a subfile.
 
+    Args:
+        file_size: Subfile size in bytes.
+        geometry: Frame layout.
+        header_size: Header bytes to skip (nonzero only for subfile 0).
+
+    Returns:
+        int: Number of complete frames; a trailing partial frame is dropped.
+    """
     return (file_size - header_size) // geometry.frame_bytes
 
 

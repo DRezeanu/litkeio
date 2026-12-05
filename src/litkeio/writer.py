@@ -1,3 +1,5 @@
+"""Write samples as a Litke .bin recording."""
+
 from pathlib import Path
 import numpy as np
 from litkeio.layout import get_array_geometry
@@ -6,6 +8,22 @@ from litkeio.pack import pack_frames
 from dataclasses import replace
 
 class LitkeWriter:
+    """Writer for a Litke .bin recording.
+
+    Writes path_to_write/dataset_name/dataset_name000.bin, 001.bin, ...; the
+    header goes in the first subfile only. Existing files are never overwritten.
+
+    Args:
+        header: Header to write; n_samples is replaced from the data.
+        path_to_write: Parent directory for the dataset folder.
+        dataset_name: Dataset folder name and subfile prefix.
+        bin_ext: Subfile extension.
+        bin_file_n_samples: Samples per subfile.
+
+    Raises:
+        NotADirectoryError: If path_to_write is a file.
+        ValueError: If the header's channel count is not 513 or 520.
+    """
 
     def __init__(
         self,
@@ -34,6 +52,16 @@ class LitkeWriter:
         self._closed = False
 
     def write_samples(self, data_array: np.ndarray) -> None:
+        """Write a full recording, split into subfiles.
+
+        Args:
+            data_array: int16 array of shape (n_samples, num_channels).
+
+        Raises:
+            ValueError: If the writer is closed or data has the wrong shape.
+            TypeError: If data is not int16.
+            FileExistsError: If a target subfile already exists.
+        """
         if self._closed:
             raise ValueError(
                 'This instance of LitkeWriter is closed, cannot write samples.'
@@ -66,6 +94,7 @@ class LitkeWriter:
 
 
     def close(self) -> None:
+        """Mark the writer closed; later writes raise ValueError."""
         self._closed = True
 
     def __enter__(self):

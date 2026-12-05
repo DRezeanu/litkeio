@@ -1,3 +1,5 @@
+"""Decode packed frame bytes into int16 samples."""
+
 import numbers
 from warnings import warn
 import numpy as np
@@ -7,26 +9,19 @@ def unpack_frames(
     raw_bytes: bytes | bytearray | memoryview,
     geometry: ArrayGeometry,
 ) -> np.ndarray:
-    """Decode whole frames into int16 samples, output shape (n_frames, geometry.num_channels).
-
-    Requires len(raw_bytes) modulo geometry.frame_bytes to == 0.
-    Empty input returns shape (0, geometry.num_channels).
-    Odd geometry arrays have TTL data at channel 0 (ttl channel has no -2048 offset).
+    """Decode whole frames into int16 samples for every channel.
 
     Args:
-        raw_bytes (bytes | bytearray | memoryview): byte data from whole frames only (no header).
-            This means one subfile's frame region or concatenated frame regions across files.
-
-        geometry (ArrayGeometry): dataclass instance holding info about the array's byte order,
-            derived based on array_id.
+        raw_bytes: Frame bytes only (no header); length must be a multiple of
+            geometry.frame_bytes.
+        geometry: Frame layout.
 
     Returns:
-        np.ndarray: Array of np.int16 values arranged as (n_frames, num_channels). On arrays with
-            a TTL channel, out[:, 0] is the ttl output. On arrays with no TTL channel, all channels
-            map to an electrode.
+        np.ndarray: int16 array of shape (n_frames, num_channels). Column 0 is the
+        TTL channel: raw int16 if geometry.raw_ttl_channel, else 12-bit minus 2048.
 
     Raises:
-        ValueError: if geometry.frame_bytes doesn't divide evenly into raw_bytes
+        ValueError: If len(raw_bytes) is not a multiple of geometry.frame_bytes.
     """
 
     buffer = np.frombuffer(raw_bytes, dtype=np.uint8) # the buffer is made up of 8-bit integers
@@ -37,7 +32,7 @@ def unpack_frames(
     byte_matrix = buffer.reshape(n_frames, geometry.frame_bytes)
 
     out = np.empty((n_frames, geometry.num_channels), dtype=np.int16)
-    if geometry.has_ttl_channel:
+    if geometry.raw_ttl_channel:
         ttl = ((byte_matrix[:,0].astype(np.int32) << 8) | byte_matrix[:,1]).astype(np.int16)
         out[:,0] = ttl
         groups = byte_matrix[:, 2:].reshape(n_frames, geometry.n_groups, 3)
@@ -68,7 +63,7 @@ def unpack_frames(
     second12 = ((byte_2 & 0xF).astype(np.int16) << 8) | byte_3
 
     # 2048 offset allows us to map -2047 - 2048 in the 12-bit slot, since electrode signals are bipolar around 0
-    if geometry.has_ttl_channel:
+    if geometry.raw_ttl_channel:
         out[:, 1:None:2] = first12 - 2048
         out[:, 2:None:2] = second12 - 2048
     else:
@@ -82,31 +77,23 @@ def unpack_channels(
     geometry: ArrayGeometry,
     channels: int | float | list[int] | list[float],
 ):
-    """Decode data from one more more channels into int16 samples, output shape (n_frames, len(channels)).
-
-    Notes:
-        Channels are validated, deduplicated, and sorted (e.g. channels=[1, 5, 23, 4.0, 5] is 
-            validated and sorted into [1, 4, 5, 23]
-        Requires len(raw_bytes) modulo geometry.frame_bytes to == 0.
-        Empty input returns shape (0, len(channels)).
-        If channel 0 is included in an odd-type array, that channel holds TTL data (no -2048 offset).
+    """Decode a subset of channels from whole frames.
 
     Args:
-        raw_bytes (bytes | bytearray | memoryview): byte data from whole frames only (no header).
-            This means one subfile's frame region or concatenated frame regions across files.
-
-        geometry (ArrayGeometry): dataclass instance holding info about the array's byte order,
-            derived based on array_id.
-
-        channels (int, float, list[int], list[float]): A number of list of numbers indicating
-            which channels to unpack from the raw data.
+        raw_bytes: Frame bytes only (no header); length must be a multiple of
+            geometry.frame_bytes.
+        geometry: Frame layout.
+        channels: Channel index or list of indices. Integer-valued floats are
+            accepted; the list is deduplicated and sorted.
 
     Returns:
-        np.ndarray: Array of np.int16 values arranged as (n_frames, len(channels)). On arrays with
-            a TTL channel, if channel 0 is included, out[:, 0] is the ttl output.
+        np.ndarray: int16 array of shape (n_frames, n_unique_channels), columns in
+        sorted channel order.
 
     Raises:
-        ValueError: if geometry.frame_bytes doesn't divide evenly into raw_bytes
+        ValueError: If raw_bytes is not a whole number of frames, or a channel is
+            non-integer or out of range.
+        TypeError: If a channel is not a number.
     """
 
     channels = validate_and_sort_channels(channels)
@@ -147,7 +134,7 @@ def _check_buffer(
     buffer: np.ndarray,
     frame_bytes: int,
 ) -> None:
-
+    """Raise ValueError if the buffer is not a whole number of frames."""
     if buffer.size % frame_bytes != 0:
         raise ValueError(
             f"Geometry and raw_bytes don't match. Expected {frame_bytes} per frame, "
@@ -158,7 +145,18 @@ def _check_buffer(
 def validate_and_sort_channels(
     channels
 ) -> list[int]:
+    """Normalize channel input to a sorted list of unique ints.
 
+    Args:
+        channels: A number or iterable of numbers; each must be integer-valued.
+
+    Returns:
+        list[int]: Sorted, deduplicated channel indices. Warns if duplicates were dropped.
+
+    Raises:
+        TypeError: If any channel is not a number.
+        ValueError: If any channel is not integer-valued.
+    """
     if isinstance(channels, numbers.Real):
         channels = [channels]
 

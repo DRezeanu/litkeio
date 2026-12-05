@@ -1,3 +1,5 @@
+"""Read samples from a Litke .bin recording split across subfiles."""
+
 from pathlib import Path
 from litkeio.header import parse_header
 from litkeio.layout import get_array_geometry, frame_count
@@ -5,7 +7,25 @@ from litkeio.unpack import unpack_frames, unpack_channels, validate_and_sort_cha
 import numpy as np
 
 class LitkeReader:
-    
+    """Reader for a Litke .bin recording (one dataset folder of subfiles).
+
+    Channel 0 is always the TTL channel: raw int16 on the 512 board, 12-bit
+    minus 2048 on the 519 board. Electrodes are channels 1 to num_electrodes.
+
+    Args:
+        bin_file_path: Dataset folder, or one subfile within it. A single file
+            restricts reads to that subfile.
+        bin_file_ext: Subfile extension.
+        chunk_samples: Samples decoded per read call.
+        is_row_major: If True, returned arrays are (channels, samples).
+
+    Attributes:
+        header: Parsed header from the first subfile.
+        geometry: Frame layout.
+        handles: Subfile paths in read order.
+        sample_number_list: Cumulative sample count at the end of each subfile.
+    """
+
     def __init__(
         self,
         bin_file_path: str | Path,
@@ -56,22 +76,27 @@ class LitkeReader:
 
     @property
     def num_electrodes(self) -> int:
+        """Electrode count, TTL excluded."""
         return self.geometry.num_electrodes
 
     @property
     def num_channels(self) -> int:
+        """Channel count, TTL included."""
         return self.geometry.num_channels
 
     @property
-    def has_ttl_channel(self) -> bool:
-        return self.geometry.has_ttl_channel
+    def raw_ttl_channel(self) -> bool:
+        """True if the TTL channel is raw int16 (512 board)."""
+        return self.geometry.raw_ttl_channel
 
     @property
     def array_id(self) -> int:
+        """Array ID from the header."""
         return self.geometry.array_id
 
     @property
     def length(self) -> int:
+        """Total samples, from file sizes rather than header n_samples."""
         return self.sample_number_list[-1]
 
     def get_data(
@@ -80,6 +105,23 @@ class LitkeReader:
         num_samples: int,
         channels=None,
     ) -> np.ndarray:
+        """Read a block of samples, spanning subfiles as needed.
+
+        Args:
+            start_sample_num: First sample to read.
+            num_samples: Number of samples.
+            channels: Channel index or list of indices; None reads all channels.
+                A list is deduplicated and sorted.
+
+        Returns:
+            np.ndarray: int16 array of shape (num_samples, n_channels), transposed
+            if is_row_major.
+
+        Raises:
+            ValueError: If the reader is closed or channels are invalid.
+            IndexError: If the range falls outside the recording.
+            EOFError: If a subfile is shorter than expected.
+        """
 
         if self._closed:
             raise ValueError(
@@ -156,7 +198,16 @@ class LitkeReader:
         start_sample_num: int,
         num_samples: int,
     ) -> np.ndarray:
+        """Read one channel as a 1-D array.
 
+        Args:
+            electrode_num: Channel index (0 is TTL).
+            start_sample_num: First sample to read.
+            num_samples: Number of samples.
+
+        Returns:
+            np.ndarray: int16 array of shape (num_samples,).
+        """
         if self._closed:
             raise ValueError(
                 'This instance of LitkeReader has been closed. Cannot read data.'
@@ -171,6 +222,7 @@ class LitkeReader:
 
 
     def close(self):
+        """Mark the reader closed; later reads raise ValueError."""
         self._closed = True
 
     def __enter__(self):

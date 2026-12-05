@@ -5,7 +5,8 @@ from litkeio.reader import LitkeReader
 bin2py = pytest.importorskip('bin2py') # noqa: E402
 from bin2py import PyBinFileReader # noqa: E402
 
-electrodes = [0, 1, 2, 100, 511, 512]
+electrodes = {512: [0, 1, 2, 100, 511, 512],
+              519: [0, 1, 2, 100, 518, 519]}
 
 def test_metadata_parity(real_bin_dir):
     b2p_reader = PyBinFileReader(str(real_bin_dir))
@@ -20,7 +21,7 @@ def test_metadata_parity(real_bin_dir):
     assert b2p_reader.header.format == litke_reader.header.format
     assert b2p_reader.header.n_samples == litke_reader.header.n_samples
     assert b2p_reader.header.dataset_identifier == litke_reader.header.dataset_id
-    assert b2p_reader.get_data(0,1).shape[1] == litke_reader.num_channels == 513
+    assert b2p_reader.get_data(0,1).shape[1] == litke_reader.num_channels
 
     
 def test_full_read_start(real_bin_dir):
@@ -67,7 +68,7 @@ def test_electrode_parity(real_bin_dir):
     litke_reader = LitkeReader(real_bin_dir)
 
     samples = min(litke_reader.length, 10_000)
-    for e in electrodes:
+    for e in electrodes[b2p_reader.num_electrodes]:
         assert (litke_reader.get_data_for_electrode(e, 0, samples) == b2p_reader.get_data_for_electrode(e, 0, samples)).all()
         assert (b2p_reader.get_data_for_electrode(e, 0, samples) == litke_reader.get_data(0, samples, channels=[e])[:,0]).all()
 
@@ -78,11 +79,11 @@ def test_subset_vs_electrode_stack(real_bin_dir):
 
     samples = min(litke_reader.length, 10_000)
 
-    b2p_subset = b2p_reader.get_data(0, samples)[:, electrodes]
-    litke_subset = litke_reader.get_data(0, samples, channels = electrodes)
+    b2p_subset = b2p_reader.get_data(0, samples)[:, electrodes[b2p_reader.num_electrodes]]
+    litke_subset = litke_reader.get_data(0, samples, channels = electrodes[b2p_reader.num_electrodes])
 
-    b2p_stack = np.empty((samples, len(electrodes)), dtype=np.int16)
-    for i, e in enumerate(electrodes):
+    b2p_stack = np.empty((samples, len(electrodes[b2p_reader.num_electrodes])), dtype=np.int16)
+    for i, e in enumerate(electrodes[b2p_reader.num_electrodes]):
         b2p_stack[:, i] = b2p_reader.get_data_for_electrode(e, 0, samples)
 
     assert (b2p_subset == litke_subset).all()

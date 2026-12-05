@@ -1,3 +1,5 @@
+"""Encode int16 samples into packed frame bytes."""
+
 import numpy as np
 from litkeio.layout import ArrayGeometry
 
@@ -5,7 +7,19 @@ def pack_frames(
     data: np.ndarray,
     geometry: ArrayGeometry
 ) -> bytes:
+    """Pack samples into frames, the inverse of unpack_frames.
 
+    Args:
+        data: int16 array of shape (n_samples, num_channels).
+        geometry: Frame layout.
+
+    Returns:
+        bytes: n_samples * geometry.frame_bytes bytes of frame data (no header).
+
+    Raises:
+        ValueError: If data is not 2-D or has the wrong channel count.
+        TypeError: If data is not int16.
+    """
     if data.ndim != 2:
         raise ValueError(
             'Data must be in the shape (n_samples, n_channels). '
@@ -27,7 +41,7 @@ def pack_frames(
     n_frames = data.shape[0]
     byte_matrix = np.empty((n_frames, geometry.frame_bytes), dtype=np.uint8)
     packed = data.copy() + 2048
-    if geometry.has_ttl_channel:
+    if geometry.raw_ttl_channel:
         # TTL is a raw 16 bit value packed into two bytes
         # Start with the 16-bir value and shift it over 8 for the first byte
         # Then mask out the first 8 for the second byte.
@@ -45,7 +59,7 @@ def pack_frames(
         byte_matrix[:, 3:None:3] = ((packed[:, 1:None:2] & 0xF) << 4).astype(np.uint8) | (packed[:, 2:None:2]>> 8).astype(np.uint8)
         byte_matrix[:, 4:None:3] = (packed[:, 2:None:2] & 0xFF).astype(np.uint8)
     else:
-        # No TTL channel.
+        # TTL (channel 0) is 12-bit packed like every other channel.
         # Even channels take up byte 1 and the first half of 2
         # Odd channels take up the second half of 2 and byte 3
         byte_matrix[:, 0:None:3] = (packed[:, 0:None:2] >> 4).astype(np.uint8)

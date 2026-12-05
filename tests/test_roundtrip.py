@@ -31,7 +31,7 @@ def test_unpack_pack():
         frames = b''
         for i in range(n_frames):
             groups = create_groups(geom.n_groups, seed = i)
-            frames += pack_frame(groups, ttl = 10, has_ttl = geom.has_ttl_channel)
+            frames += pack_frame(groups, ttl = 10, raw_ttl = geom.raw_ttl_channel)
             assert pack_frames(unpack_frames(frames, geom), geom) == frames
 
 def test_slot_extremes():
@@ -40,7 +40,7 @@ def test_slot_extremes():
     for geom in (geometry_odd, geometry_even):
         dataset = np.ones((n_samples, geom.num_channels), dtype = np.int16)
 
-        if geom.has_ttl_channel:
+        if geom.raw_ttl_channel:
             dataset[:, 1:None:2] = -2048
             dataset[:, 2:None:2] = 2047
         else:
@@ -49,7 +49,7 @@ def test_slot_extremes():
 
         assert (unpack_frames(pack_frames(dataset, geom), geom) == dataset).all()
 
-        if geom.has_ttl_channel:
+        if geom.raw_ttl_channel:
             dataset[:, 1:None:2] = 2047
             dataset[:, 2:None:2] = -2048
         else:
@@ -69,7 +69,7 @@ def test_ttl_round_trip():
 
     ttl = -256
     groups = create_groups(geometry_odd.n_groups)
-    frame = pack_frame(groups, ttl=ttl, has_ttl=geometry_odd.has_ttl_channel)
+    frame = pack_frame(groups, ttl=ttl, raw_ttl=geometry_odd.raw_ttl_channel)
 
     assert frame[0] == 0xFF
     assert frame[1] == 0x00
@@ -77,7 +77,7 @@ def test_ttl_round_trip():
     ttl_vals = [-1, -32768, 32767]
     for ttl in ttl_vals:
         groups = create_groups(geometry_odd.n_groups)
-        frame = pack_frame(groups, ttl=ttl, has_ttl=geometry_odd.has_ttl_channel)
+        frame = pack_frame(groups, ttl=ttl, raw_ttl=geometry_odd.raw_ttl_channel)
 
         assert pack_frames(unpack_frames(frame, geometry_odd), geometry_odd) == frame
 
@@ -125,7 +125,7 @@ def test_writer_reader_roundtrip(tmp_path):
 
     rng = np.random.default_rng(seed = 0)
     for geom, dataset in [(geometry_odd, 'data001'), (geometry_even, 'data002')]:
-        channels = [0, 1, 2, 100, geom.num_electrodes-2, geom.num_electrodes-1]
+        channels = [0, 1, 2, 100, geom.num_channels-2, geom.num_channels-1]
         n_samples = 25
         samples_per_chunk = 10
         n_files = np.ceil(n_samples / samples_per_chunk).astype(int)
@@ -229,7 +229,7 @@ def test_with_block(tmp_path):
         with LitkeReader(datapath) as reader:
             assert reader.array_id == geom.array_id
             assert reader.num_electrodes == geom.num_electrodes
-            assert reader.has_ttl_channel == geom.has_ttl_channel
+            assert reader.raw_ttl_channel == geom.raw_ttl_channel
             assert (reader.get_data(0, n_samples) == data).all()
             seams = reader.sample_number_list[:-1]
 

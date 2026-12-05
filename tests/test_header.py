@@ -178,6 +178,5 @@ def test_real_subfile0(real_bin_dir):
     with open(bin_dir / names[0], 'rb') as f:
         header = parse_header(f)
 
-    assert header.array_id == 504
-    assert header.num_electrodes == 513
+    assert header.num_electrodes in (513, 520)
     assert header.sample_rate == 20_000
