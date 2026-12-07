@@ -23,7 +23,7 @@ n_samples = 999
 time_payload = time_base.to_bytes(4, 'big') + seconds.to_bytes(8, 'big')
 comment_payload = comment.encode('utf-8')
 format_payload = format.to_bytes(4, 'big')
-array_payload = n_electrodes.to_bytes(4, 'big') + array_id.to_bytes(4, 'big') 
+array_payload = n_electrodes.to_bytes(4, 'big') + array_id.to_bytes(4, 'big')
 sample_rate_payload = sample_rate.to_bytes(4, 'big')
 trigger_v1_payload = trigger_v1.to_bytes(8, 'big')
 dataset_payload = dataset_id.encode('utf-8')
@@ -49,7 +49,9 @@ def make_header_obj(
         encode_entry(1, time_base.to_bytes(4, 'big')+seconds.to_bytes(8, 'big')),
         encode_entry(2, comment.encode('utf-8')),
         encode_entry(3, format.to_bytes(4, 'big')),
-        encode_entry(4, num_electrodes.to_bytes(4, 'big') + array_id.to_bytes(4, 'big')),
+        encode_entry(
+            4, num_electrodes.to_bytes(4, 'big') + array_id.to_bytes(4, 'big')
+        ),
         encode_entry(5, sample_rate.to_bytes(4, 'big')),
         encode_entry(8, trigger_v2),
         encode_entry(7, dataset_id.encode('utf-8')),
@@ -114,7 +116,9 @@ def test_scrambled_order():
 def test_trigger_v1_mismatch():
 
     entries = make_standard_entries()
-    entries[5] = int(6).to_bytes(4, 'big') + int(4).to_bytes(4, 'big') + trigger_v1_payload
+    entries[5] = int(6).to_bytes(4, 'big')\
+                + int(4).to_bytes(4, 'big')\
+                + trigger_v1_payload
 
     header_bytes = make_header(*entries)
     byte_stream = BytesIO(header_bytes)

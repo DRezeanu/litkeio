@@ -7,5 +7,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def real_bin_dir(request: pytest.FixtureRequest) -> str:
     path = request.config.getoption('--real-bin-dir')
     if path is None:
-        pytest.skip('pass --real-bin-dir=<dataset_folder> to test against a real .bin file')
+        pytest.skip(
+            'pass --real-bin-dir=<dataset_folder> to test against a real .bin file'
+        )
     return path

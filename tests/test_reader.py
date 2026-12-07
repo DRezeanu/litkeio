@@ -51,7 +51,9 @@ def make_bin_file(
 ):
     n_groups = geometry.n_groups
     groups = [create_groups(n_groups, i) for i in range(n_samples)]
-    frame_bytes = b''.join([pack_frame(groups[i], 10, geometry.raw_ttl_channel) for i in range(n_samples)])
+    frame_bytes = b''.join(
+        [pack_frame(groups[i], 10, geometry.raw_ttl_channel) for i in range(n_samples)]
+    )
 
     if file_idx == 0:
         header = make_header_obj(geometry.array_id, geometry.num_channels)
@@ -62,7 +64,8 @@ def make_bin_file(
             t2 = f'{header.comment} '.encode('utf-8')
 
         t3 = header.format.to_bytes(4, 'big')
-        t4 = header.num_electrodes.to_bytes(4, 'big') + header.array_id.to_bytes(4,'big')
+        t4 = header.num_electrodes.to_bytes(4, 'big')\
+            + header.array_id.to_bytes(4,'big')
         t5 = header.sample_rate.to_bytes(4, 'big')
         t6 = int(0).to_bytes(8, 'big')
         t7 = header.dataset_id.encode('utf-8')
@@ -100,7 +103,12 @@ def _build_dataset(tmp_path, name, geometry, header_n_samples: int | None = None
         header_n_samples = sum(n_samples)
     all_frame_bytes = []
     for i in file_indices:
-        file_bytes, frame_bytes = make_bin_file(i, n_samples[i], geometry, header_n_samples if i == 0 else None)
+        file_bytes, frame_bytes = make_bin_file(
+            i,
+            n_samples[i],
+            geometry,
+            header_n_samples if i == 0 else None,
+        )
         all_frame_bytes.append(frame_bytes)
         datafile_name = f'{name}{i:03}.bin'
         datafile_path = tmp_path / datafile_name
@@ -114,7 +122,8 @@ def test_real_dataset_full_and_subset(real_bin_dir):
     samples = min(reader.length, 100_000)
     subset = edge_channels(reader.num_channels)
     
-    assert reader.length == sum([h.stat().st_size for h in reader.handles]) // reader.geometry.frame_bytes
+    assert reader.length == sum([h.stat().st_size for h in reader.handles])\
+                            // reader.geometry.frame_bytes
     assert reader.array_id == reader.header.array_id
     assert reader.num_channels == reader.header.num_electrodes
     assert reader.num_electrodes == reader.num_channels - 1
@@ -163,54 +172,76 @@ def test_real_dataset_bad_electrode(real_bin_dir):
 def test_interrupted_write_odd(odd_dataset_short):
     odd_path, odd_frame_bytes = odd_dataset_short
     odd_reader = LitkeReader(odd_path)
-    assert odd_reader.length == sum(len(f) // geometry_odd.frame_bytes for f in odd_frame_bytes)
+    assert odd_reader.length\
+            == sum(len(f) // geometry_odd.frame_bytes for f in odd_frame_bytes)
 
 
 def test_interrupted_write_even(even_dataset_short):
     even_path, even_frame_bytes = even_dataset_short
     even_reader = LitkeReader(even_path)
-    assert even_reader.length == sum(len(f) // geometry_even.frame_bytes for f in even_frame_bytes)
+    assert even_reader.length\
+            == sum(len(f) // geometry_even.frame_bytes for f in even_frame_bytes)
 
 
 def test_normal_write_odd(odd_dataset):
     odd_path, odd_frame_bytes = odd_dataset
     odd_reader = LitkeReader(odd_path)
 
-    assert odd_reader.length == sum(len(f) // geometry_odd.frame_bytes for f in odd_frame_bytes)
+    assert odd_reader.length\
+            == sum(len(f) // geometry_odd.frame_bytes for f in odd_frame_bytes)
     assert odd_reader.array_id == 504
     assert odd_reader.num_electrodes == 512
     assert odd_reader.raw_ttl_channel
-    assert (odd_reader.get_data(0, sum(n_samples)) == unpack_frames(b''.join(odd_frame_bytes), geometry_odd)).all()
+    assert (
+        odd_reader.get_data(0, sum(n_samples))\
+        == unpack_frames(b''.join(odd_frame_bytes), geometry_odd)
+    ).all()
     for seam in seams:
         start = seam-20
-        assert (odd_reader.get_data(start, 30) == unpack_frames(b''.join(odd_frame_bytes), geometry_odd)[start:start+30]).all()
+        assert (
+            odd_reader.get_data(start, 30)\
+            == unpack_frames(b''.join(odd_frame_bytes), geometry_odd)[start:start+30]
+        ).all()
 
 
 def test_normal_write_even(even_dataset):
     even_path, even_frame_bytes = even_dataset
     even_reader = LitkeReader(even_path)
 
-    assert even_reader.length == sum(len(f) // geometry_even.frame_bytes for f in even_frame_bytes)
+    assert even_reader.length\
+            == sum(len(f) // geometry_even.frame_bytes for f in even_frame_bytes)
     assert even_reader.array_id == 1501
     assert even_reader.num_electrodes == 519
     assert not even_reader.raw_ttl_channel
-    assert (even_reader.get_data(0, sum(n_samples)) == unpack_frames(b''.join(even_frame_bytes), geometry_even)).all()
+    assert (
+        even_reader.get_data(0, sum(n_samples))\
+        == unpack_frames(b''.join(even_frame_bytes), geometry_even)
+    ).all()
     for seam in seams:
         start = seam-20
-        assert (even_reader.get_data(start, 30) == unpack_frames(b''.join(even_frame_bytes), geometry_even)[start:start+30]).all()
+        assert (
+            even_reader.get_data(start, 30)\
+            == unpack_frames(b''.join(even_frame_bytes), geometry_even)[start:start+30]
+        ).all()
 
 
 def test_chunked_read_odd(odd_dataset):
     odd_path, odd_frame_bytes = odd_dataset
     odd_reader = LitkeReader(odd_path, chunk_samples = 7)
 
-    assert (odd_reader.get_data(0, sum(n_samples)) == unpack_frames(b''.join(odd_frame_bytes), geometry_odd)).all()
+    assert (
+        odd_reader.get_data(0, sum(n_samples))\
+        == unpack_frames(b''.join(odd_frame_bytes), geometry_odd)
+    ).all()
 
 
 def test_chunked_read_even(even_dataset):
     even_path, even_frame_bytes = even_dataset
     even_reader = LitkeReader(even_path, chunk_samples = 7)
-    assert (even_reader.get_data(0, sum(n_samples)) == unpack_frames(b''.join(even_frame_bytes), geometry_even)).all()
+    assert (
+        even_reader.get_data(0, sum(n_samples))\
+        == unpack_frames(b''.join(even_frame_bytes), geometry_even)
+    ).all()
 
 
 def test_single_file_read_odd(odd_dataset):
@@ -224,7 +255,10 @@ def test_single_file_read_odd(odd_dataset):
             assert reader.array_id == 504
             assert reader.num_electrodes == 512
             assert reader.raw_ttl_channel
-            assert (reader.get_data(0, n_samples[idx]) == unpack_frames(odd_frame_bytes[idx], geometry_odd)).all()
+            assert (
+                reader.get_data(0, n_samples[idx])\
+                == unpack_frames(odd_frame_bytes[idx], geometry_odd)
+            ).all()
 
 
 def test_single_file_read_even(even_dataset):
@@ -238,7 +272,10 @@ def test_single_file_read_even(even_dataset):
             assert reader.array_id == 1501
             assert reader.num_electrodes == 519
             assert not reader.raw_ttl_channel
-            assert (reader.get_data(0, n_samples[idx]) == unpack_frames(even_frame_bytes[idx], geometry_even)).all()
+            assert (
+                reader.get_data(0, n_samples[idx])\
+                == unpack_frames(even_frame_bytes[idx], geometry_even)
+            ).all()
 
 
 def test_overflow(odd_dataset):
@@ -261,7 +298,10 @@ def test_row_major(odd_dataset):
     path, _ = odd_dataset
     reader = LitkeReader(path)
 
-    assert (LitkeReader(path, is_row_major=True).get_data(0, 50) == reader.get_data(0,50).T).all() 
+    assert (
+        LitkeReader(path, is_row_major=True).get_data(0, 50)\
+        == reader.get_data(0,50).T
+    ).all() 
 
 
 def test_channel_subset(odd_dataset):
@@ -272,9 +312,16 @@ def test_channel_subset(odd_dataset):
     random.shuffle(shuffled_subset)
 
     # In order
-    assert (reader.get_data(0, sum(n_samples), channels=subset) == reader.get_data(0, sum(n_samples))[:, subset]).all()
+    assert (
+        reader.get_data(0, sum(n_samples), channels=subset)\
+        == reader.get_data(0, sum(n_samples))[:, subset]
+    ).all()
+
     # Out of order returns sorted
-    assert (reader.get_data(0, sum(n_samples), channels=shuffled_subset) == reader.get_data(0, sum(n_samples))[:, subset]).all()
+    assert (
+        reader.get_data(0, sum(n_samples), channels=shuffled_subset)\
+        == reader.get_data(0, sum(n_samples))[:, subset]
+    ).all()
 
 def test_channel_subset_over_seam(odd_dataset):
     path, _ = odd_dataset
@@ -283,7 +330,10 @@ def test_channel_subset_over_seam(odd_dataset):
 
     for seam in seams:
         start = seam - 20
-        assert (reader.get_data(start, 30, channels=subset) == reader.get_data(0, sum(n_samples))[start:start+30, subset]).all()
+        assert (
+            reader.get_data(start, 30, channels=subset)\
+            == reader.get_data(0, sum(n_samples))[start:start+30, subset]
+        ).all()
 
 def test_channel_subset_chunked(odd_dataset):
     path, _ = odd_dataset
@@ -291,7 +341,10 @@ def test_channel_subset_chunked(odd_dataset):
     full_reader = LitkeReader(path)
     subset = edge_channels(full_reader.num_channels)
 
-    assert (chunked_reader.get_data(0, sum(n_samples), channels=subset) == full_reader.get_data(0, sum(n_samples), channels=subset)).all()
+    assert (
+        chunked_reader.get_data(0, sum(n_samples), channels=subset)\
+        == full_reader.get_data(0, sum(n_samples), channels=subset)
+    ).all()
 
 def test_get_data_for_electrode(odd_dataset):
     path, _ = odd_dataset
@@ -299,10 +352,22 @@ def test_get_data_for_electrode(odd_dataset):
     row_major_reader = LitkeReader(path, is_row_major=True)
     electrode = 1
 
-    assert (col_major_reader.get_data_for_electrode(electrode, 0, sum(n_samples)) == col_major_reader.get_data(0, sum(n_samples))[:, electrode]).all()
-    assert (row_major_reader.get_data_for_electrode(electrode, 0, sum(n_samples)) == row_major_reader.get_data(0, sum(n_samples))[electrode, :]).all()
-    assert (col_major_reader.get_data_for_electrode(electrode, 0, sum(n_samples)).T == row_major_reader.get_data(0, sum(n_samples))[electrode, :]).all()
-    assert (row_major_reader.get_data_for_electrode(electrode, 0, sum(n_samples)).T == col_major_reader.get_data(0, sum(n_samples))[:, electrode]).all()
+    assert (
+        col_major_reader.get_data_for_electrode(electrode, 0, sum(n_samples))\
+        == col_major_reader.get_data(0, sum(n_samples))[:, electrode]
+    ).all()
+    assert (
+        row_major_reader.get_data_for_electrode(electrode, 0, sum(n_samples))\
+        == row_major_reader.get_data(0, sum(n_samples))[electrode, :]
+    ).all()
+    assert (
+        col_major_reader.get_data_for_electrode(electrode, 0, sum(n_samples)).T\
+        == row_major_reader.get_data(0, sum(n_samples))[electrode, :]
+    ).all()
+    assert (
+        row_major_reader.get_data_for_electrode(electrode, 0, sum(n_samples)).T\
+        == col_major_reader.get_data(0, sum(n_samples))[:, electrode]
+    ).all()
 
 def test_ttl_output(odd_dataset):
     path, _ = odd_dataset
@@ -310,31 +375,45 @@ def test_ttl_output(odd_dataset):
     reader = LitkeReader(path)
 
     assert (reader.get_data(0, sum(n_samples), channels=0) == expected_value).all()
-    assert (reader.get_data_for_electrode(0, 0, sum(n_samples)) == expected_value).all()
+    assert (
+        reader.get_data_for_electrode(0, 0, sum(n_samples)) == expected_value
+    ).all()
 
 def test_shared_pair_odd(odd_dataset):
     path, _ = odd_dataset
     reader = LitkeReader(path)
 
-    assert (reader.get_data(0, sum(n_samples), channels=[1,2]) == reader.get_data(0, sum(n_samples))[:, [1,2]]).all()
+    assert (
+        reader.get_data(0, sum(n_samples), channels=[1,2])\
+        == reader.get_data(0, sum(n_samples))[:, [1,2]]
+    ).all()
 
 def test_shared_pair_even(even_dataset):
     path, _ = even_dataset
     reader = LitkeReader(path)
 
-    assert (reader.get_data(0, sum(n_samples), channels=[0,1]) == reader.get_data(0, sum(n_samples))[:, [0,1]]).all()
+    assert (
+        reader.get_data(0, sum(n_samples), channels=[0,1])\
+        == reader.get_data(0, sum(n_samples))[:, [0,1]]
+    ).all()
 
 def test_last_channel_odd(odd_dataset):
     path, _ = odd_dataset
     reader = LitkeReader(path)
 
-    assert (reader.get_data(0, sum(n_samples), channels = geometry_odd.num_channels-1).squeeze() == reader.get_data(0, sum(n_samples))[:, -1]).all()
+    assert (
+        reader.get_data(0, sum(n_samples), channels = geometry_odd.num_channels-1)
+        .squeeze() == reader.get_data(0, sum(n_samples))[:, -1]
+    ).all()
 
 def test_last_channel_even(even_dataset):
     path, _ = even_dataset
     reader = LitkeReader(path)
 
-    assert (reader.get_data(0, sum(n_samples), channels = geometry_even.num_channels-1).squeeze() == reader.get_data(0, sum(n_samples))[:, -1]).all()
+    assert (
+        reader.get_data(0, sum(n_samples), channels = geometry_even.num_channels-1)
+        .squeeze() == reader.get_data(0, sum(n_samples))[:, -1]
+    ).all()
 
 def test_float_channel_okay():
 
@@ -394,16 +473,25 @@ def test_with_block(odd_dataset, even_dataset):
     odd_path, odd_frame_bytes = odd_dataset
     even_path, even_frame_bytes = even_dataset
 
-    for path, frame_bytes, geom in [(odd_path, odd_frame_bytes, geometry_odd), (even_path, even_frame_bytes, geometry_even)]:
+    for path, frame_bytes, geom in [
+        (odd_path, odd_frame_bytes, geometry_odd),
+        (even_path, even_frame_bytes, geometry_even),
+    ]:
         with LitkeReader(path) as reader:
             assert reader.length == sum(len(f) // geom.frame_bytes for f in frame_bytes)
             assert reader.array_id == geom.array_id
             assert reader.num_electrodes == geom.num_electrodes
             assert reader.raw_ttl_channel == geom.raw_ttl_channel
-            assert (reader.get_data(0, sum(n_samples)) == unpack_frames(b''.join(frame_bytes), geom)).all()
+            assert (
+                reader.get_data(0, sum(n_samples))\
+                == unpack_frames(b''.join(frame_bytes), geom)
+            ).all()
             for seam in seams:
                 start = seam-20
-                assert (reader.get_data(start, 30) == unpack_frames(b''.join(frame_bytes), geom)[start:start+30]).all()
+                assert (
+                    reader.get_data(start, 30)\
+                    == unpack_frames(b''.join(frame_bytes), geom)[start:start+30]
+                ).all()
 
 def test_close(odd_dataset, even_dataset):
 

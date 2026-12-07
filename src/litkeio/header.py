@@ -176,7 +176,8 @@ def header_to_bytes(header: Header) -> bytes:
         t2_payload = f'{header.comment} '.encode('utf-8')
 
     t3_payload = header.format.to_bytes(4, 'big')
-    t4_payload = header.num_electrodes.to_bytes(4, 'big') + header.array_id.to_bytes(4, 'big')
+    t4_payload = header.num_electrodes.to_bytes(4, 'big')\
+                 + header.array_id.to_bytes(4, 'big')
     t5_payload = header.sample_rate.to_bytes(4, 'big')
     t7_payload = header.dataset_id.encode('utf-8')
     t499_payload = header.n_samples.to_bytes(4, 'big')

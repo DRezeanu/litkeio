@@ -28,13 +28,18 @@ def create_groups(n_groups: int, seed: int = 0) -> list[tuple]:
 
     random.seed(seed)
     data = [
-        (random.randint(-2048,2047), random.randint(-2048, 2047)) for _ in range(n_groups)
+        (random.randint(-2048,2047), random.randint(-2048, 2047))
+        for _ in range(n_groups)
     ]
 
     return data
 
 
-def pack_frame(groups: list[tuple[int, int]], ttl: int, raw_ttl: bool) -> bytes | bytearray:
+def pack_frame(
+    groups: list[tuple[int, int]],
+    ttl: int,
+    raw_ttl: bool,
+) -> bytes | bytearray:
 
     byte_groups = [pack_group(s1, s2) for s1, s2 in groups]
     raw_bytes = b''.join(byte_groups)
@@ -122,7 +127,8 @@ def test_multi_frame():
 
 
 def test_literal_frame_odd_board():
-    frame = bytes([0xFF, 0x00, 0xAB, 0xCD, 0xEF]) + bytes(geometry_odd.frame_bytes - 8) + bytes([0xAB, 0xCD, 0xEF])
+    frame = bytes([0xFF, 0x00, 0xAB, 0xCD, 0xEF])\
+            + bytes(geometry_odd.frame_bytes - 8) + bytes([0xAB, 0xCD, 0xEF])
     out = unpack_frames(frame, geometry_odd)
 
     assert out.shape == (1,geometry_odd.num_channels) and out.dtype == np.int16
@@ -135,7 +141,9 @@ def test_literal_frame_odd_board():
 
 
 def test_literal_frame_even_board():
-    frame = bytes([0xAB, 0xCD, 0xEF]) + bytes(geometry_even.frame_bytes - 6) + bytes([0xAB, 0xCD, 0xEF])
+    frame = bytes([0xAB, 0xCD, 0xEF])\
+            + bytes(geometry_even.frame_bytes - 6)\
+            + bytes([0xAB, 0xCD, 0xEF])
     out = unpack_frames(frame, geometry_even)
 
     assert out.shape == (1,geometry_even.num_channels) and out.dtype == np.int16

@@ -56,14 +56,17 @@ def pack_frames(
         # Odd channels take up byte 1 and the first half of 2
         # Even channels take up the second half of 2 and byte 3
         byte_matrix[:, 2:None:3] = (packed[:, 1:None:2] >> 4).astype(np.uint8)
-        byte_matrix[:, 3:None:3] = ((packed[:, 1:None:2] & 0xF) << 4).astype(np.uint8) | (packed[:, 2:None:2]>> 8).astype(np.uint8)
+        byte_matrix[:, 3:None:3] = ((packed[:, 1:None:2] & 0xF) << 4).astype(np.uint8)\
+                                    | (packed[:, 2:None:2]>> 8).astype(np.uint8)
+
         byte_matrix[:, 4:None:3] = (packed[:, 2:None:2] & 0xFF).astype(np.uint8)
     else:
         # TTL (channel 0) is 12-bit packed like every other channel.
         # Even channels take up byte 1 and the first half of 2
         # Odd channels take up the second half of 2 and byte 3
         byte_matrix[:, 0:None:3] = (packed[:, 0:None:2] >> 4).astype(np.uint8)
-        byte_matrix[:, 1:None:3] = ((packed[:, 0:None:2] & 0xF) << 4).astype(np.uint8) | (packed[:, 1:None:2] >> 8).astype(np.uint8)
+        byte_matrix[:, 1:None:3] = ((packed[:, 0:None:2] & 0xF) << 4).astype(np.uint8)\
+                                    | (packed[:, 1:None:2] >> 8).astype(np.uint8)
         byte_matrix[:, 2:None:3] = (packed[:, 1:None:2] & 0xFF).astype(np.uint8)
 
     return byte_matrix.tobytes()

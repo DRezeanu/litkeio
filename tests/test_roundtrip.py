@@ -15,14 +15,32 @@ def test_pack_unpack():
     rng = np.random.default_rng(seed = 0)
 
     for geom in (geometry_odd, geometry_even):
-        dataset = rng.integers(low=-2048, high=2047, size=(n_samples, geom.num_channels), dtype=np.int16)
+        dataset = rng.integers(
+            low=-2048,
+            high=2047,
+            size=(n_samples, geom.num_channels),
+            dtype=np.int16,
+        )
         assert (unpack_frames(pack_frames(dataset, geom), geom) == dataset).all()
 
     int16_range = np.iinfo(np.int16)
-    odd_dataset = rng.integers(low=-2048, high=2047, size=(n_samples, geometry_odd.num_channels), dtype=np.int16)
-    for v in [int16_range.min, int16_range.min // 2, int16_range.max // 2, int16_range.max]:
+    odd_dataset = rng.integers(
+        low=-2048,
+        high=2047,
+        size=(n_samples, geometry_odd.num_channels),
+        dtype=np.int16,
+    )
+    for v in [
+        int16_range.min,
+        int16_range.min // 2,
+        int16_range.max // 2,
+        int16_range.max
+    ]:
         odd_dataset[:,0] = v
-        assert (unpack_frames(pack_frames(odd_dataset, geometry_odd), geometry_odd) == odd_dataset).all()
+        assert (
+            unpack_frames(pack_frames(odd_dataset, geometry_odd), geometry_odd)\
+            == odd_dataset
+        ).all()
 
 def test_unpack_pack():
 
@@ -96,7 +114,12 @@ def test_wrong_dtype():
     rng = np.random.default_rng(seed = 0)
 
     for geom in (geometry_odd, geometry_even):
-        dataset = rng.integers(low=-2048, high=2047, size=(n_samples, geom.num_channels), dtype=np.int32)
+        dataset = rng.integers(
+            low=-2048,
+            high=2047,
+            size=(n_samples, geom.num_channels),
+            dtype=np.int32,
+        )
         with pytest.raises(TypeError, match='must be type'):
             pack_frames(dataset, geom)
 
@@ -107,7 +130,12 @@ def test_single_frame_pack_unpack():
     rng = np.random.default_rng(seed = 0)
 
     for geom in (geometry_odd, geometry_even):
-        dataset = rng.integers(low=-2048, high=2047, size=(n_samples, geom.num_channels), dtype=np.int16)
+        dataset = rng.integers(
+            low=-2048,
+            high=2047,
+            size=(n_samples, geom.num_channels),
+            dtype=np.int16,
+        )
         assert (unpack_frames(pack_frames(dataset, geom), geom) == dataset).all()
 
 
@@ -116,7 +144,12 @@ def test_wrong_channel_num():
     n_samples = 1000
     rng = np.random.default_rng(seed = 0)
     for geom in (geometry_odd, geometry_even):
-        dataset = rng.integers(low=-2048, high=2047, size=(n_samples, geom.num_channels-1), dtype=np.int16)
+        dataset = rng.integers(
+            low=-2048,
+            high=2047,
+            size=(n_samples, geom.num_channels-1),
+            dtype=np.int16,
+        )
 
         with pytest.raises(ValueError, match='must be shaped'):
             pack_frames(dataset, geom)
@@ -132,8 +165,18 @@ def test_writer_reader_roundtrip(tmp_path):
 
 
         header = make_header_obj(geom.array_id, geom.num_channels)
-        writer = LitkeWriter(header, tmp_path, dataset, bin_file_n_samples=samples_per_chunk)
-        data = rng.integers(low=-2048, high=2047, size=(n_samples, geom.num_channels), dtype = np.int16)
+        writer = LitkeWriter(
+            header,
+            tmp_path,
+            dataset,
+            bin_file_n_samples=samples_per_chunk,
+        )
+        data = rng.integers(
+            low=-2048,
+            high=2047,
+            size=(n_samples, geom.num_channels),
+            dtype = np.int16,
+        )
         writer.write_samples(data)
 
         expected_files = sorted([f'{dataset}{i:03d}.bin' for i in range(n_files)])
@@ -151,7 +194,10 @@ def test_writer_reader_roundtrip(tmp_path):
         for seam in seams:
             start = seam - 2
             n = 4
-            assert (reader.get_data(start, n, channels = channels) == data[start:start+n, channels]).all()
+            assert (
+                reader.get_data(start, n, channels = channels)\
+                == data[start:start+n, channels]
+            ).all()
 
 
         for i, handle in enumerate(reader.handles):
@@ -168,8 +214,18 @@ def test_header_write(tmp_path):
         samples_per_chunk = 10
         header = make_header_obj(geom.array_id, geom.num_channels)
 
-        writer = LitkeWriter(header, tmp_path, dataset, bin_file_n_samples = samples_per_chunk)
-        data = rng.integers(low=-2048, high=2047, size=(n_samples, geom.num_channels), dtype = np.int16)
+        writer = LitkeWriter(
+            header,
+            tmp_path,
+            dataset,
+            bin_file_n_samples = samples_per_chunk,
+        )
+        data = rng.integers(
+            low=-2048,
+            high=2047,
+            size=(n_samples, geom.num_channels),
+            dtype = np.int16,
+        )
         writer.write_samples(data)
 
         header_file = tmp_path / dataset / f'{dataset}000.bin'
@@ -201,8 +257,18 @@ def test_overwrite_denied(tmp_path):
         samples_per_chunk = 10
         header = make_header_obj(geom.array_id, geom.num_channels)
 
-        writer = LitkeWriter(header, tmp_path, dataset, bin_file_n_samples = samples_per_chunk)
-        data = rng.integers(low=-2048, high=2047, size=(n_samples, geom.num_channels), dtype=np.int16)
+        writer = LitkeWriter(
+            header,
+            tmp_path,
+            dataset,
+            bin_file_n_samples = samples_per_chunk,
+        )
+        data = rng.integers(
+            low=-2048,
+            high=2047,
+            size=(n_samples, geom.num_channels),
+            dtype=np.int16,
+        )
         writer.write_samples(data)
 
         with pytest.raises(FileExistsError, match='already exists'):

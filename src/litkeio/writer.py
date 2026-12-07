@@ -86,7 +86,10 @@ class LitkeWriter:
                 )
 
             header_bytes = header_to_bytes(out_header) if f_num == 0 else b''
-            frame_bytes = pack_frames(data_array[starts[f_num]:ends[f_num]], self.geometry)
+            frame_bytes = pack_frames(
+                data_array[starts[f_num]:ends[f_num]],
+                self.geometry,
+            )
 
             file_bytes = header_bytes+frame_bytes
             with open(self.output_path / subfile_name, 'wb') as f:

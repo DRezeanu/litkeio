@@ -41,7 +41,12 @@ class LitkeReader:
             bin_file_path = Path(bin_file_path)
 
         bin_dir = bin_file_path.parent if bin_file_path.is_file() else bin_file_path
-        bin_files = sorted([f for f in bin_dir.iterdir() if f.is_file() and f.name.endswith(bin_file_ext)])
+        bin_files = sorted(
+            [
+                f for f in bin_dir.iterdir()
+                if f.is_file() and f.name.endswith(bin_file_ext)
+            ]
+        )
 
         if not bin_files:
             raise IOError(
@@ -59,17 +64,36 @@ class LitkeReader:
                 raise ValueError(
                     f'{bin_file_path.name} does not end in {bin_file_ext}.'
                 )
-            header_length = self.header.header_length if bin_file_path == self.header_file else 0
-            self.sample_number_list = [frame_count(bin_file_path.stat().st_size, self.geometry, header_length)]
+            if bin_file_path == self.header_file:
+                header_length = self.header.header_length
+            else:
+                header_length = 0
+
+            self.sample_number_list = [
+                frame_count(
+                    bin_file_path.stat().st_size,
+                    self.geometry,
+                    header_length,
+                )
+            ]
 
         else:
             self.handles = bin_files
             self.sample_number_list = []
             for i in range(len(self.handles)):
                 if i == 0:
-                    self.sample_number_list.append(frame_count(self.handles[i].stat().st_size, self.geometry, self.header.header_length))
+                    self.sample_number_list.append(
+                        frame_count(
+                            self.handles[i].stat().st_size,
+                            self.geometry,
+                            self.header.header_length
+                        )
+                    )
                 else:
-                    self.sample_number_list.append(self.sample_number_list[i-1] + frame_count(self.handles[i].stat().st_size, self.geometry))
+                    self.sample_number_list.append(
+                        self.sample_number_list[i-1]\
+                        + frame_count(self.handles[i].stat().st_size, self.geometry)
+                    )
 
         self._closed = False
 
@@ -132,7 +156,8 @@ class LitkeReader:
         end_sample_num = start_sample_num + num_samples
         if end_sample_num-1 >= self.length:
             raise IndexError(
-                'Samples out of range. start_sample_num + num_samples extends beyond the end of the recording.'
+                'Samples out of range. start_sample_num + '
+                'num_samples extends beyond the end of the recording.'
             )
 
         if start_sample_num < 0:
@@ -145,11 +170,22 @@ class LitkeReader:
             
         n_cols = self.num_channels if channels is None else len(channels)
         output = np.empty((num_samples, n_cols), dtype=np.int16)
-        start_file_idx = np.searchsorted(self.sample_number_list, start_sample_num, side='right')
-        end_file_idx = np.searchsorted(self.sample_number_list, end_sample_num-1, side='right')
+        start_file_idx = np.searchsorted(
+            self.sample_number_list,
+            start_sample_num,
+            side='right',
+        )
+        end_file_idx = np.searchsorted(
+            self.sample_number_list,
+            end_sample_num-1,
+            side='right',
+        )
 
         for i in range(start_file_idx, end_file_idx+1):
-            header_length = self.header.header_length if self.handles[i] == self.header_file else 0
+            if self.handles[i] == self.header_file:
+                header_length = self.header.header_length
+            else:
+                header_length = 0
 
             file_start = self.sample_number_list[i-1] if i > 0 else 0
             file_end = self.sample_number_list[i]
@@ -181,9 +217,16 @@ class LitkeReader:
 
                     row = read_start_sample - start_sample_num + j
                     if channels is None:
-                        output[row : row+to_read] = unpack_frames(raw_bytes, self.geometry)
+                        output[row : row+to_read] = unpack_frames(
+                            raw_bytes,
+                            self.geometry,
+                        )
                     else:
-                        output[row: row+to_read] = unpack_channels(raw_bytes, self.geometry, channels)
+                        output[row: row+to_read] = unpack_channels(
+                            raw_bytes,
+                            self.geometry,
+                            channels
+                        )
 
 
         if self.is_row_major:
@@ -214,9 +257,17 @@ class LitkeReader:
             )
 
         if self.is_row_major:
-            output = self.get_data(start_sample_num, num_samples, channels = [electrode_num])[0,:]
+            output = self.get_data(
+                start_sample_num,
+                num_samples,
+                channels = [electrode_num],
+            )[0,:]
         else:
-            output = self.get_data(start_sample_num, num_samples, channels = [electrode_num])[:,0]
+            output = self.get_data(
+                start_sample_num,
+                num_samples,
+                channels = [electrode_num],
+            )[:,0]
 
         return output
 
