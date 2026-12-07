@@ -3,7 +3,7 @@
 from pathlib import Path
 import numpy as np
 from litkeio.layout import get_array_geometry
-from litkeio.header import Header, header_to_bytes
+from litkeio.header import Header, _single_header_to_bytes, PER_FOLDER_FIELDS
 from litkeio.pack import pack_frames
 from dataclasses import replace
 
@@ -33,6 +33,14 @@ class LitkeWriter:
         bin_ext: str = '.bin',
         bin_file_n_samples: int = 2_400_000,
     ):
+        for f in PER_FOLDER_FIELDS:
+            value = getattr(header, f)
+            if isinstance(value, tuple):
+                n_datasets = len(value)
+                raise ValueError(
+                    'LitkeWriter can only write one dataset at a time. '
+                    f'The provided header is from {n_datasets} datasets.'
+                )
         self.header = header
         self.geometry = get_array_geometry(self.header)
         self.dataset_name = dataset_name
@@ -85,7 +93,7 @@ class LitkeWriter:
                     f'{file_path} already exists. Overwrite not permitted.'
                 )
 
-            header_bytes = header_to_bytes(out_header) if f_num == 0 else b''
+            header_bytes = _single_header_to_bytes(out_header) if f_num == 0 else b''
             frame_bytes = pack_frames(
                 data_array[starts[f_num]:ends[f_num]],
                 self.geometry,

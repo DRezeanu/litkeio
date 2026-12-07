@@ -1,102 +1,108 @@
 """Read samples from a Litke .bin recording split across subfiles."""
 
 from pathlib import Path
-from litkeio.header import parse_header
+from litkeio.header import parse_header, merge_headers
 from litkeio.layout import get_array_geometry, frame_count
 from litkeio.unpack import unpack_frames, unpack_channels, validate_and_sort_channels
 import numpy as np
 
 class LitkeReader:
-    """Reader for a Litke .bin recording (one dataset folder of subfiles).
+    """Reader for a Litke .bin recording: one dataset folder of subfiles, or
+    several folders read as one contiguous recording.
 
     Channel 0 is always the TTL channel: raw int16 on the 512 board, 12-bit
     minus 2048 on the 519 board. Electrodes are channels 1 to num_electrodes.
 
     Args:
-        bin_file_path: Dataset folder, or one subfile within it. A single file
-            restricts reads to that subfile.
+        bin_file_path: Dataset folder, one subfile within it, or a list of
+            dataset folders. A single file restricts reads to that subfile. A
+            list is concatenated in the order given, never sorted.
         bin_file_ext: Subfile extension.
         chunk_samples: Samples decoded per read call.
         is_row_major: If True, returned arrays are (channels, samples).
+        strict: If True, folder start-time problems (identical, out of order,
+            or more than 24 h apart) raise ValueError instead of warning.
 
     Attributes:
-        header: Parsed header from the first subfile.
+        header: Header merged across folders (see merge_headers). For one
+            folder, identical to the parsed header of its first subfile.
         geometry: Frame layout.
-        handles: Subfile paths in read order.
+        folders: Dataset folders in read order.
+        handles: Subfile paths in read order, across all folders.
+        data_offsets: Byte offset where frames start in each handle: the
+            folder's header_length for its first subfile, 0 otherwise.
         sample_number_list: Cumulative sample count at the end of each subfile.
+        segment_starts: Global sample index where each folder begins.
+
+    Raises:
+        ValueError: If a single file lacks bin_file_ext, a list is empty or
+            holds a non-directory, or folders differ in array_id,
+            num_electrodes, or sample_rate (or start times, if strict).
+        IOError: If a folder holds no subfiles.
     """
 
     def __init__(
         self,
-        bin_file_path: str | Path,
+        bin_file_path: str | Path | list[str] | list[Path],
         bin_file_ext: str = '.bin',
         chunk_samples: int = 10_000,
         is_row_major: bool = False,
+        strict: bool = False,
     ):
-
         self.chunk_samples = chunk_samples
         self.is_row_major = is_row_major
+        self.folders, single_file = self._normalize_input_dir(bin_file_path)
 
-        if isinstance(bin_file_path, str):
-            bin_file_path = Path(bin_file_path)
 
-        bin_dir = bin_file_path.parent if bin_file_path.is_file() else bin_file_path
-        bin_files = sorted(
-            [
-                f for f in bin_dir.iterdir()
-                if f.is_file() and f.name.endswith(bin_file_ext)
-            ]
-        )
-
-        if not bin_files:
-            raise IOError(
-                'No files in bin file directory.'
-            )
-
-        self.header_file = bin_files[0]
-        with open(self.header_file, 'rb') as h_file:
-            self.header = parse_header(h_file)
-            self.geometry = get_array_geometry(self.header)
-
-        if bin_file_path.is_file():
-            self.handles = [bin_file_path]
-            if not bin_file_path.name.endswith(bin_file_ext):
+        if single_file is not None:
+            if not single_file.name.endswith(bin_file_ext):
                 raise ValueError(
-                    f'{bin_file_path.name} does not end in {bin_file_ext}.'
+                    f'{single_file.name} does not end in {bin_file_ext}.'
                 )
-            if bin_file_path == self.header_file:
-                header_length = self.header.header_length
-            else:
-                header_length = 0
 
-            self.sample_number_list = [
-                frame_count(
-                    bin_file_path.stat().st_size,
-                    self.geometry,
-                    header_length,
+        headers = []
+        handles = []
+        data_offsets = []
+        sample_number_list = []
+        segment_starts = []
+        total = 0
+
+        subfiles = []
+        for folder in self.folders:
+            folder_files = sorted(
+                [
+                    sf for sf in folder.iterdir()
+                    if sf.name.endswith(bin_file_ext) and sf.is_file()
+                ]
+            )
+            if not folder_files:
+                raise IOError(
+                    f'Folder {folder.name} is empty.'
                 )
-            ]
 
-        else:
-            self.handles = bin_files
-            self.sample_number_list = []
-            for i in range(len(self.handles)):
-                if i == 0:
-                    self.sample_number_list.append(
-                        frame_count(
-                            self.handles[i].stat().st_size,
-                            self.geometry,
-                            self.header.header_length
-                        )
-                    )
-                else:
-                    self.sample_number_list.append(
-                        self.sample_number_list[i-1]\
-                        + frame_count(self.handles[i].stat().st_size, self.geometry)
-                    )
+            subfiles.append(folder_files)
+            with open(folder_files[0], 'rb') as sf:
+                h = parse_header(sf)
+            headers.append(h)
 
+        self.header = merge_headers(headers, strict)
+        self.geometry = get_array_geometry(self.header)
+
+        for k, folder in enumerate(self.folders):
+            segment_starts.append(total)
+            files_to_read = [single_file] if single_file else subfiles[k]
+            for f in files_to_read:
+                offset = headers[k].header_length if f == subfiles[k][0] else 0
+                total += frame_count(f.stat().st_size, self.geometry, offset)
+                handles.append(f)
+                data_offsets.append(offset)
+                sample_number_list.append(total)
+
+        self.segment_starts = segment_starts
+        self.handles = handles
+        self.data_offsets = data_offsets
+        self.sample_number_list = sample_number_list
         self._closed = False
-
 
     @property
     def num_electrodes(self) -> int:
@@ -182,11 +188,7 @@ class LitkeReader:
         )
 
         for i in range(start_file_idx, end_file_idx+1):
-            if self.handles[i] == self.header_file:
-                header_length = self.header.header_length
-            else:
-                header_length = 0
-
+            header_length = self.data_offsets[i]
             file_start = self.sample_number_list[i-1] if i > 0 else 0
             file_end = self.sample_number_list[i]
 
@@ -270,6 +272,46 @@ class LitkeReader:
             )[:,0]
 
         return output
+
+    def _normalize_input_dir(
+        self,
+        bin_file_dir: str | Path | list[str] | list[Path],
+    ) -> tuple[list[Path], Path | None]:
+        """Turn the bin_file_path argument into a list of dataset folders.
+
+        Args:
+            bin_file_dir: Folder, subfile, or list of folders.
+
+        Returns:
+            tuple: (folders, single_file). single_file is the subfile path in
+            single-file mode, otherwise None.
+
+        Raises:
+            ValueError: If a list is empty or holds a non-directory.
+        """
+        if isinstance(bin_file_dir, str):
+            bin_file_dir = Path(bin_file_dir)
+
+        single_file = None
+        if isinstance(bin_file_dir, Path):
+            if bin_file_dir.is_file():
+                folders = [bin_file_dir.parent]
+                single_file = bin_file_dir
+            else:
+                folders = [bin_file_dir]
+        else:
+            if not bin_file_dir:
+                raise ValueError(
+                    'Bin_file_path is an empty list.'
+                )
+            folders = [Path(p) for p in bin_file_dir]
+            if any(not p.is_dir() for p in folders):
+                raise ValueError(
+                    'When providing a list of values to LitkeReader, all '
+                    'values must point to a directory.'
+                )
+
+        return (folders, single_file)
 
 
     def close(self):
