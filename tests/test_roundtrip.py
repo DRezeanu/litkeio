@@ -1,5 +1,5 @@
 from litkeio.reader import LitkeReader
-from litkeio.header import parse_header, header_to_bytes
+from litkeio.header import parse_header, header_to_bytes, merge_headers
 from litkeio.writer import LitkeWriter
 from litkeio.unpack import unpack_frames
 from litkeio.pack import pack_frames
@@ -17,7 +17,7 @@ def test_pack_unpack():
     for geom in (geometry_odd, geometry_even):
         dataset = rng.integers(
             low=-2048,
-            high=2047,
+            high=2048,
             size=(n_samples, geom.num_channels),
             dtype=np.int16,
         )
@@ -26,7 +26,7 @@ def test_pack_unpack():
     int16_range = np.iinfo(np.int16)
     odd_dataset = rng.integers(
         low=-2048,
-        high=2047,
+        high=2048,
         size=(n_samples, geometry_odd.num_channels),
         dtype=np.int16,
     )
@@ -104,7 +104,7 @@ def test_wrong_shape_even():
     rng = np.random.default_rng(seed = 0)
 
     for geom in (geometry_odd, geometry_even):
-        dataset = rng.integers(low=-2048, high=2047, size=(n_samples,), dtype=np.int16)
+        dataset = rng.integers(low=-2048, high=2048, size=(n_samples,), dtype=np.int16)
         with pytest.raises(ValueError, match='must be in the shape'):
             pack_frames(dataset, geom)
 
@@ -116,7 +116,7 @@ def test_wrong_dtype():
     for geom in (geometry_odd, geometry_even):
         dataset = rng.integers(
             low=-2048,
-            high=2047,
+            high=2048,
             size=(n_samples, geom.num_channels),
             dtype=np.int32,
         )
@@ -132,7 +132,7 @@ def test_single_frame_pack_unpack():
     for geom in (geometry_odd, geometry_even):
         dataset = rng.integers(
             low=-2048,
-            high=2047,
+            high=2048,
             size=(n_samples, geom.num_channels),
             dtype=np.int16,
         )
@@ -146,7 +146,7 @@ def test_wrong_channel_num():
     for geom in (geometry_odd, geometry_even):
         dataset = rng.integers(
             low=-2048,
-            high=2047,
+            high=2048,
             size=(n_samples, geom.num_channels-1),
             dtype=np.int16,
         )
@@ -173,7 +173,7 @@ def test_writer_reader_roundtrip(tmp_path):
         )
         data = rng.integers(
             low=-2048,
-            high=2047,
+            high=2048,
             size=(n_samples, geom.num_channels),
             dtype = np.int16,
         )
@@ -222,7 +222,7 @@ def test_header_write(tmp_path):
         )
         data = rng.integers(
             low=-2048,
-            high=2047,
+            high=2048,
             size=(n_samples, geom.num_channels),
             dtype = np.int16,
         )
@@ -265,7 +265,7 @@ def test_overwrite_denied(tmp_path):
         )
         data = rng.integers(
             low=-2048,
-            high=2047,
+            high=2048,
             size=(n_samples, geom.num_channels),
             dtype=np.int16,
         )
@@ -284,7 +284,7 @@ def test_with_block(tmp_path):
 
         data = rng.integers(
             low=-2048,
-            high=2047,
+            high=2048,
             size=(n_samples, geom.num_channels),
             dtype=np.int16,
         )
@@ -319,7 +319,7 @@ def test_close(tmp_path):
 
         data = rng.integers(
             low=-2048,
-            high=2047,
+            high=2048,
             size=(n_samples, geom.num_channels),
             dtype=np.int16,
         )
@@ -343,3 +343,19 @@ def test_close(tmp_path):
             reader.get_data(0, n_samples)
 
 
+def test_writer_rejects_merged(tmp_path):
+
+    seconds = (100, 200)
+    headers = [
+        make_header_obj(
+            504,
+            513,
+            seconds = s
+        ) for s in seconds
+    ]
+    header = merge_headers(headers)
+
+    with pytest.raises(ValueError, match='one dataset at a time'):
+        LitkeWriter(header, tmp_path, 'data000')
+
+    assert not any(tmp_path.iterdir())

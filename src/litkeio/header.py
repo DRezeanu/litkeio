@@ -203,7 +203,7 @@ def header_to_bytes(header: Header) -> bytes | list[bytes]:
     for fld in tuple_fields:
         if len(getattr(header,fld)) != n_datasets:
             raise ValueError(
-                f'Expected {n_datasets} datasets but only got '
+                f'Expected {n_datasets} dataset(s) but got '
                 f'{len(getattr(header, fld))} entries for {fld}.'
             )
 

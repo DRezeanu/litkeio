@@ -1,8 +1,10 @@
 from pathlib import Path
+import warnings
 from litkeio.reader import LitkeReader, validate_and_sort_channels
-from litkeio.header import encode_entry
+from litkeio.header import encode_entry, _validate_scalar, SHARED_FIELDS
 from litkeio.layout import ArrayGeometry
-from test_header import make_header, make_header_obj
+from litkeio.writer import LitkeWriter
+from test_header import parse_header, make_header, make_header_obj
 from test_unpack import (
     pack_frame,
     unpack_frames,
@@ -13,6 +15,9 @@ from test_unpack import (
 import pytest
 import numpy as np
 import random
+
+DEFAULT_LENGTHS = (250, 100, 37)
+DEFAULT_SECONDS = (100, 3700, 7300)
 
 
 def edge_channels(n_channels):
@@ -57,18 +62,24 @@ def make_bin_file(
 
     if file_idx == 0:
         header = make_header_obj(geometry.array_id, geometry.num_channels)
-        t1 = header.time_base.to_bytes(4, 'big') + header.seconds.to_bytes(8, 'big')
-        if len(header.comment) % 2 == 0:
-            t2 = header.comment.encode('utf-8')
-        else:
-            t2 = f'{header.comment} '.encode('utf-8')
+        time_base = _validate_scalar(header.time_base)
+        seconds = _validate_scalar(header.seconds)
+        comment = _validate_scalar(header.comment)
+        format = _validate_scalar(header.format)
+        dataset_id = _validate_scalar(header.dataset_id)
 
-        t3 = header.format.to_bytes(4, 'big')
+        t1 = time_base.to_bytes(4, 'big') + seconds.to_bytes(8, 'big')
+        if len(comment) % 2 == 0:
+            t2 = comment.encode('utf-8')
+        else:
+            t2 = f'{comment} '.encode('utf-8')
+
+        t3 = format.to_bytes(4, 'big')
         t4 = header.num_electrodes.to_bytes(4, 'big')\
             + header.array_id.to_bytes(4,'big')
         t5 = header.sample_rate.to_bytes(4, 'big')
         t6 = int(0).to_bytes(8, 'big')
-        t7 = header.dataset_id.encode('utf-8')
+        t7 = dataset_id.encode('utf-8')
         t8 = header.trigger_v2
         if header_n_samples is None:
             t499 = n_samples.to_bytes(4, 'big')
@@ -117,11 +128,55 @@ def _build_dataset(tmp_path, name, geometry, header_n_samples: int | None = None
 
     return tmp_path, all_frame_bytes
 
+
+def _build_folders(
+    tmp_path: Path,
+    geometry: ArrayGeometry,
+    seconds_list: tuple[int, ...] = DEFAULT_SECONDS,
+    lengths: tuple[int, ...] = DEFAULT_LENGTHS,
+    bin_file_n_samples: int = 100,
+):
+
+    assert len(seconds_list) == len(lengths)
+
+    rng = np.random.default_rng(seed=0)
+    folders = []
+    data_arrays = []
+    for k in range(len(lengths)):
+        folder_path = tmp_path / f'data00{k}'
+        folders.append(folder_path)
+
+        header = make_header_obj(
+            geometry.array_id,
+            geometry.num_channels,
+            seconds=seconds_list[k],
+            dataset_id=f'data00{k}',
+        )
+
+        data = rng.integers(
+            low = -2048,
+            high = 2048,
+            size = (lengths[k], geometry.num_channels),
+            dtype=np.int16,
+        )
+        data_arrays.append(data)
+
+        with LitkeWriter(
+            header,
+            tmp_path,
+            f'data00{k}',
+            bin_file_n_samples=bin_file_n_samples,
+        ) as lw:
+            lw.write_samples(data)
+
+    return folders, data_arrays
+
+
 def test_real_dataset_full_and_subset(real_bin_dir):
     reader = LitkeReader(Path(real_bin_dir))
     samples = min(reader.length, 100_000)
     subset = edge_channels(reader.num_channels)
-    
+
     assert reader.length == sum([h.stat().st_size for h in reader.handles])\
                             // reader.geometry.frame_bytes
     assert reader.array_id == reader.header.array_id
@@ -135,6 +190,7 @@ def test_real_dataset_full_and_subset(real_bin_dir):
 
     chunked = LitkeReader(Path(real_bin_dir), chunk_samples = 997).get_data(0, samples)
     assert (chunked == full).all()
+
 
 def test_real_dataset_seam_reads(real_bin_dir):
     reader = LitkeReader(Path(real_bin_dir))
@@ -151,6 +207,7 @@ def test_real_dataset_seam_reads(real_bin_dir):
         assert partial_data.shape == (n, len(subset))
         assert (partial_data == full_data[:, subset]).all()
 
+
 def test_real_dataset_overflow(real_bin_dir):
     reader = LitkeReader(real_bin_dir)
     eof = reader.sample_number_list[-1]
@@ -161,9 +218,10 @@ def test_real_dataset_overflow(real_bin_dir):
     with pytest.raises(IndexError, match='out of range'):
         reader.get_data(start, n)
 
+
 def test_real_dataset_bad_electrode(real_bin_dir):
     reader = LitkeReader(real_bin_dir)
-    
+
     n = min(reader.length, 100_000)
     with pytest.raises(ValueError, match='Channel must be between'):
         reader.get_data(0, n, channels=reader.num_channels)
@@ -323,6 +381,7 @@ def test_channel_subset(odd_dataset):
         == reader.get_data(0, sum(n_samples))[:, subset]
     ).all()
 
+
 def test_channel_subset_over_seam(odd_dataset):
     path, _ = odd_dataset
     reader = LitkeReader(path)
@@ -335,6 +394,7 @@ def test_channel_subset_over_seam(odd_dataset):
             == reader.get_data(0, sum(n_samples))[start:start+30, subset]
         ).all()
 
+
 def test_channel_subset_chunked(odd_dataset):
     path, _ = odd_dataset
     chunked_reader = LitkeReader(path, chunk_samples = 7)
@@ -345,6 +405,7 @@ def test_channel_subset_chunked(odd_dataset):
         chunked_reader.get_data(0, sum(n_samples), channels=subset)\
         == full_reader.get_data(0, sum(n_samples), channels=subset)
     ).all()
+
 
 def test_get_data_for_electrode(odd_dataset):
     path, _ = odd_dataset
@@ -369,6 +430,7 @@ def test_get_data_for_electrode(odd_dataset):
         == col_major_reader.get_data(0, sum(n_samples))[:, electrode]
     ).all()
 
+
 def test_ttl_output(odd_dataset):
     path, _ = odd_dataset
     expected_value = 10
@@ -379,6 +441,7 @@ def test_ttl_output(odd_dataset):
         reader.get_data_for_electrode(0, 0, sum(n_samples)) == expected_value
     ).all()
 
+
 def test_shared_pair_odd(odd_dataset):
     path, _ = odd_dataset
     reader = LitkeReader(path)
@@ -387,6 +450,7 @@ def test_shared_pair_odd(odd_dataset):
         reader.get_data(0, sum(n_samples), channels=[1,2])\
         == reader.get_data(0, sum(n_samples))[:, [1,2]]
     ).all()
+
 
 def test_shared_pair_even(even_dataset):
     path, _ = even_dataset
@@ -397,6 +461,7 @@ def test_shared_pair_even(even_dataset):
         == reader.get_data(0, sum(n_samples))[:, [0,1]]
     ).all()
 
+
 def test_last_channel_odd(odd_dataset):
     path, _ = odd_dataset
     reader = LitkeReader(path)
@@ -406,6 +471,7 @@ def test_last_channel_odd(odd_dataset):
         .squeeze() == reader.get_data(0, sum(n_samples))[:, -1]
     ).all()
 
+
 def test_last_channel_even(even_dataset):
     path, _ = even_dataset
     reader = LitkeReader(path)
@@ -414,6 +480,7 @@ def test_last_channel_even(even_dataset):
         reader.get_data(0, sum(n_samples), channels = geometry_even.num_channels-1)
         .squeeze() == reader.get_data(0, sum(n_samples))[:, -1]
     ).all()
+
 
 def test_float_channel_okay():
 
@@ -465,9 +532,10 @@ def test_channel_out_of_range_even(even_dataset):
 
     path, _ = even_dataset
     reader = LitkeReader(path)
-    
+
     with pytest.raises(ValueError, match='Channel must be between'):
         reader.get_data(0, sum(n_samples), channels=[1,2,geometry_even.num_channels])
+
 
 def test_with_block(odd_dataset, even_dataset):
     odd_path, odd_frame_bytes = odd_dataset
@@ -504,3 +572,205 @@ def test_close(odd_dataset, even_dataset):
         with pytest.raises(ValueError, match='closed'):
             reader.get_data(0, sum(n_samples))
 
+
+@pytest.mark.parametrize(
+    'geometry',
+    [geometry_odd, geometry_even],
+)
+def test_multi_concat(tmp_path, geometry):
+    folders, data_arrays = _build_folders(tmp_path, geometry)
+    reader = LitkeReader(folders)
+
+    assert reader.length == sum(DEFAULT_LENGTHS)
+    assert (reader.get_data(0, reader.length) == np.vstack(data_arrays)).all()
+
+
+@pytest.mark.parametrize(
+    'geometry',
+    [geometry_odd, geometry_even],
+)
+def test_multi_seam_read(tmp_path: Path, geometry: ArrayGeometry):
+    folders, data_arrays = _build_folders(tmp_path, geometry)
+    reader = LitkeReader(folders)
+    channels = edge_channels(geometry.num_channels)
+    expected = np.vstack(data_arrays)
+
+    seams = reader.sample_number_list[:-1]
+    folder_seams = np.cumsum(DEFAULT_LENGTHS)[:-1]
+    assert all(s in seams for s in folder_seams)
+    assert reader.segment_starts == [0, *folder_seams]
+
+    n_samples = 20
+
+    for seam in seams:
+        start = seam - n_samples//2
+        assert (reader.get_data(start, n_samples)\
+                == expected[start:start+n_samples, :]).all()
+        assert (reader.get_data(start, n_samples, channels = channels)\
+                == expected[start:start+n_samples, channels]).all()
+
+@pytest.mark.parametrize(
+    'geometry',
+    [geometry_odd, geometry_even],
+)
+def test_data_offset_values(tmp_path: Path, geometry: ArrayGeometry):
+    folders, _ = _build_folders(tmp_path, geometry)
+    reader = LitkeReader(folders)
+
+    expected_offsets = []
+    for folder in folders:
+        files = sorted(f for f in folder.iterdir())
+        for file in files:
+            if file.name.endswith('000.bin'):
+                with open(file, 'rb') as f:
+                    expected_offsets.append(parse_header(f).header_length)
+            else:
+                expected_offsets.append(0)
+    assert expected_offsets == reader.data_offsets
+
+
+@pytest.mark.parametrize(
+    'geometry',
+    [geometry_odd, geometry_even],
+)
+def test_multi_header(tmp_path: Path, geometry: ArrayGeometry):
+    folders, _ = _build_folders(tmp_path, geometry)
+    reader = LitkeReader(folders)
+
+    assert reader.header.seconds == DEFAULT_SECONDS
+
+    expected_dataset_ids = tuple(f'data00{k}' for k in range(len(DEFAULT_SECONDS)))
+    assert reader.header.dataset_id == expected_dataset_ids
+
+    for fld in SHARED_FIELDS:
+        assert np.isscalar(getattr(reader.header, fld))
+
+
+@pytest.mark.parametrize(
+    'geometry',
+    [geometry_odd, geometry_even],
+)
+def test_list_of_one(tmp_path: Path, geometry: ArrayGeometry):
+    seconds = (200,)
+    lengths = (1000,)
+    folders, _ = _build_folders(
+        tmp_path,
+        geometry,
+        seconds_list = seconds,
+        lengths = lengths,
+    )
+
+    list_reader = LitkeReader(folders)
+    single_reader = LitkeReader(folders[0])
+
+    assert list_reader.header == single_reader.header
+    assert (list_reader.get_data(0, lengths[0])\
+            == single_reader.get_data(0, lengths[0])).all()
+
+
+@pytest.mark.parametrize(
+    'geometry',
+    [geometry_odd, geometry_even],
+)
+def test_reverse_folder_order(tmp_path: Path, geometry: ArrayGeometry):
+    folders, data_arrays = _build_folders(tmp_path, geometry)
+
+    reverse_folders = folders[::-1]
+    reverse_arrays = data_arrays[::-1]
+
+    with pytest.warns(UserWarning, match = 'starts before folder'):
+        reader = LitkeReader(reverse_folders)
+
+    assert (
+        reader.get_data(0, sum(DEFAULT_LENGTHS))\
+        == np.vstack(reverse_arrays)
+    ).all()
+
+
+def test_reader_error_on_empty_list():
+
+    with pytest.raises(ValueError, match = 'an empty list'):
+        LitkeReader([])
+
+
+def test_file_path_in_folder_list(tmp_path: Path):
+    folders, _ = _build_folders(tmp_path, geometry_odd)
+
+    filename = folders[0] / 'data000000.bin'
+    assert filename.is_file()
+    folders.insert(2, filename)
+
+    with pytest.raises(ValueError, match = 'point to a directory'):
+        LitkeReader(folders)
+
+
+def test_empty_folder(tmp_path: Path):
+
+    with pytest.raises(IOError, match = f'Folder {tmp_path.name} is empty.'):
+        LitkeReader(tmp_path)
+
+
+def test_mixed_array_ids(tmp_path: Path):
+    dir1 = tmp_path / 'dataset_504'
+    dir2 = tmp_path / 'dataset_1501'
+
+    folders1, _ = _build_folders(dir1, geometry_odd)
+    folders2, _ = _build_folders(dir2, geometry_even)
+
+    folders = folders1+folders2
+
+    with pytest.raises(ValueError, match = 'array_id is different across datasets'):
+        LitkeReader(folders)
+
+
+def test_str_input_to_reader(tmp_path: Path):
+    folders, _ = _build_folders(tmp_path, geometry_odd)
+    folder_str = str(folders[0])
+    ls_folders_str = [str(f) for f in folders]
+
+    reader_str = LitkeReader(folder_str) 
+    reader_path = LitkeReader(folders[0])
+    ls_reader_str = LitkeReader(ls_folders_str)
+    ls_reader_path = LitkeReader(folders)
+
+    assert reader_str.header == reader_path.header
+    assert (
+        reader_str.get_data(0, DEFAULT_LENGTHS[0])\
+        == reader_path.get_data(0, DEFAULT_LENGTHS[0])
+    ).all()
+
+    assert ls_reader_str.header == ls_reader_path.header
+    assert (
+        ls_reader_str.get_data(0, sum(DEFAULT_LENGTHS))\
+        == ls_reader_path.get_data(0, sum(DEFAULT_LENGTHS))
+    ).all()
+
+
+@pytest.mark.parametrize(
+    'geometry',
+    [geometry_odd, geometry_even],
+)
+def test_strict_mode_passthrough(tmp_path: Path, geometry: ArrayGeometry):
+    folders, _ = _build_folders(
+        tmp_path,
+        geometry,
+        seconds_list = (100, 100, 200),
+    )
+
+    with pytest.warns(UserWarning, match = 'same start time'):
+        LitkeReader(folders)
+
+    with pytest.raises(ValueError, match = 'same start time'):
+         LitkeReader(folders, strict = True)
+
+    clean_path = tmp_path / 'clean'
+    good_folders, data_arrays = _build_folders(clean_path, geometry)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        reader = LitkeReader(good_folders, strict = True)
+        assert reader.length == sum(DEFAULT_LENGTHS)
+        assert (
+            reader.get_data(0, sum(DEFAULT_LENGTHS))\
+            == np.vstack(data_arrays)
+        ).all()
