@@ -302,7 +302,7 @@ class LitkeReader:
         else:
             if not bin_file_dir:
                 raise ValueError(
-                    'Bin_file_path is an empty list.'
+                    'bin_file_path is an empty list.'
                 )
             folders = [Path(p) for p in bin_file_dir]
             if any(not p.is_dir() for p in folders):
