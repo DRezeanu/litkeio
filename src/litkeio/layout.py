@@ -2,7 +2,14 @@
 
 from dataclasses import dataclass
 from litkeio.header import Header
+from litkeio._maps import CARVEOUT_120UM
 from typing import Literal
+
+# Vision packs three fields into array_id: bits 0-15 = array type id,
+# bits 16-23 = part, bits 24-31 = nParts (partitioned recordings). Vision's
+# ElectrodeMapFactory masks with 0xFFFF; ARSP narrowed this to 0xFFF. The two
+# agree on every type id below 4096 (all lab data); 0xFFFF follows Vision.
+ARRAY_TYPE_MASK = 0xFFFF
 
 @dataclass(slots=True, frozen=True)
 class ArrayGeometry:
@@ -18,6 +25,8 @@ class ArrayGeometry:
         n_groups: 3-byte groups per frame, two 12-bit channels each.
         raw_ttl_channel: True if channel 0 is a raw int16 (512 board); False if
             it is 12-bit packed like the other channels (519 board).
+        pitch_um: Electrode pitch in um (60, 30 or 120), classified from
+            array_id; None if the id is not a recognized Litke array.
     """
     array_id: int
     num_channels: int
@@ -25,6 +34,36 @@ class ArrayGeometry:
     frame_bytes: int
     n_groups: int
     raw_ttl_channel: bool
+    pitch_um: int | None
+
+
+def _classify_array(array_id: int) -> int | None:
+    """Classify an array ID by electrode pitch.
+
+    Ranges follow Vision's ElectrodeMapFactory, applied to the type id
+    (array_id & 0xFFFF): 500-1499 -> 512 array, 60 um; 1500-2499 -> 519
+    array, 30 um, except the 120 um carve-out ids (1505, 1506, 1510, 1601,
+    from ARSP); 3500-3999 -> 519 array, 120 um.
+
+    Args:
+        array_id: Array ID from the header.
+
+    Returns:
+        int | None: Pitch in um (60, 30 or 120), or None if unrecognized.
+            Never raises.
+    """
+    type_id = array_id & ARRAY_TYPE_MASK
+
+    if 500 <= type_id < 1500:
+        return 60
+    elif 1500 <= type_id < 2500:
+        if type_id in CARVEOUT_120UM:
+            return 120
+        return 30
+    elif 3500 <= type_id < 4000:
+        return 120
+    return None
+
 
 def get_array_geometry(header: Header) -> ArrayGeometry:
     """Build the frame layout from a header's channel count.
@@ -63,6 +102,7 @@ def get_array_geometry(header: Header) -> ArrayGeometry:
         frame_bytes=frame_bytes,
         n_groups=n_groups,
         raw_ttl_channel=raw_ttl_channel,
+        pitch_um=_classify_array(array_id),
     )
 
 

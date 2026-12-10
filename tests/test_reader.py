@@ -2,7 +2,7 @@ from pathlib import Path
 import warnings
 from litkeio.reader import LitkeReader, validate_and_sort_channels
 from litkeio.header import encode_entry, _validate_scalar, SHARED_FIELDS
-from litkeio.layout import ArrayGeometry
+from litkeio.layout import ArrayGeometry, get_array_geometry
 from litkeio.writer import LitkeWriter
 from test_header import parse_header, make_header, make_header_obj
 from test_unpack import (
@@ -774,3 +774,16 @@ def test_strict_mode_passthrough(tmp_path: Path, geometry: ArrayGeometry):
             reader.get_data(0, sum(DEFAULT_LENGTHS))\
             == np.vstack(data_arrays)
         ).all()
+
+
+@pytest.mark.parametrize(
+    'array_id, num_channels, pitch_um',
+    [(504, 513, 60), (1501, 520, 30), (100, 520, None), (9999, 513, None)],
+)
+def test_reader_pitch_um(tmp_path, array_id, num_channels, pitch_um):
+    # Unknown array ids must still open (0.1.0 behavior); pitch_um is None.
+    geometry = get_array_geometry(make_header_obj(array_id, num_channels))
+    folder, _ = _build_dataset(tmp_path, 'data000', geometry)
+    with LitkeReader(folder) as reader:
+        assert reader.pitch_um == pitch_um
+        assert reader.array_id == array_id

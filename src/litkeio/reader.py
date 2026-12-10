@@ -125,6 +125,11 @@ class LitkeReader:
         return self.geometry.array_id
 
     @property
+    def pitch_um(self) -> int | None:
+        """Electrode pitch in um (60, 30 or 120); None if array_id is unknown."""
+        return self.geometry.pitch_um
+
+    @property
     def length(self) -> int:
         """Total samples, from file sizes rather than header n_samples."""
         return self.sample_number_list[-1]

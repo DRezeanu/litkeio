@@ -1,4 +1,4 @@
-from litkeio.layout import get_array_geometry, get_channel_span
+from litkeio.layout import get_array_geometry, get_channel_span, _classify_array
 import pytest
 from test_header import make_header_obj
 
@@ -115,3 +115,55 @@ def test_channel_span_even_board(channel, expected):
     geometry = get_array_geometry(header)
 
     assert get_channel_span(geometry, channel) == expected
+
+
+@pytest.mark.parametrize(
+    'array_id, expected',
+    [
+        (504, 60),
+        (1501, 30),
+        (1505, 120),  # 120 um carve-out inside the 30 um range
+        (1506, 120),
+        (1510, 120),
+        (1601, 120),
+        (3501, 120),
+        (1500, 30),   # range edges are half-open
+        (2499, 30),
+        (2500, None),
+        (499, None),
+        (3999, 120),
+        (4000, None),
+        (100, None),
+        (3000, None),
+        (9999, None),  # Vision's 1-electrode map; not a Litke array
+        (1501 | 0x1000, None),  # bit 12 set: kept by 0xFFFF (ARSP's 0xFFF -> 30)
+    ],
+)
+def test_classify_array(array_id, expected):
+    assert _classify_array(array_id) == expected
+
+
+@pytest.mark.parametrize(
+    'type_id, expected',
+    [(504, 60), (1501, 30), (1601, 120), (3501, 120)],
+)
+def test_classify_array_strips_partition_bits(type_id, expected):
+    # Vision layout: bits 16-23 = part, bits 24-31 = nParts
+    raw_id = (4 << 24) | (2 << 16) | type_id
+    assert _classify_array(raw_id) == expected
+
+
+@pytest.mark.parametrize(
+    'array_id, num_channels, pitch_um',
+    [
+        (504, 513, 60),
+        (1501, 520, 30),
+        (1601, 520, 120),
+        (3501, 520, 120),
+        (100, 520, None),
+        (9999, 513, None),
+    ],
+)
+def test_geometry_pitch_um(array_id, num_channels, pitch_um):
+    geometry = get_array_geometry(make_header_obj(array_id, num_channels))
+    assert geometry.pitch_um == pitch_um
