@@ -2,6 +2,12 @@
 
 from litkeio.reader import LitkeReader
 from litkeio.writer import LitkeWriter
+from litkeio.export import (
+    export_raw,
+    write_metadata_json,
+    write_kilosort_probe,
+    write_kilosort_chanmap,
+)
 from litkeio.electrode_map import (
     export_electrode_map,
     get_adjacent_electrodes,
@@ -16,4 +22,8 @@ __all__ = [
     'get_adjacent_electrodes',
     'get_disconnected_electrodes',
     'export_electrode_map',
+    'export_raw',
+    'write_metadata_json',
+    'write_kilosort_probe',
+    'write_kilosort_chanmap',
 ]
