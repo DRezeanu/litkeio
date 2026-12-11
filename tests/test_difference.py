@@ -8,6 +8,7 @@ from bin2py import PyBinFileReader # noqa: E402
 electrodes = {512: [0, 1, 2, 100, 511, 512],
               519: [0, 1, 2, 100, 518, 519]}
 
+
 def test_metadata_parity(real_bin_dir):
     b2p_reader = PyBinFileReader(str(real_bin_dir))
     litke_reader = LitkeReader(Path(real_bin_dir))
@@ -23,7 +24,7 @@ def test_metadata_parity(real_bin_dir):
     assert b2p_reader.header.dataset_identifier == litke_reader.header.dataset_id
     assert b2p_reader.get_data(0,1).shape[1] == litke_reader.num_channels
 
-    
+
 def test_full_read_start(real_bin_dir):
     b2p_reader = PyBinFileReader(str(real_bin_dir))
     litke_reader = LitkeReader(Path(real_bin_dir))

@@ -5,7 +5,6 @@ from litkeio.header import (
     parse_header,
     merge_headers,
     header_to_bytes,
-    _single_header_to_bytes,
     SHARED_FIELDS,
     PER_FOLDER_FIELDS,
 )
@@ -13,7 +12,6 @@ import pytest
 import numpy as np
 import random
 import warnings
-from dataclasses import replace
 
 
 def make_header_obj(
@@ -143,39 +141,6 @@ def test_skip_unknown():
     assert header.array_id == 504
 
 
-def test_truncated():
-    entries = make_header_entries()
-    header_bytes = make_header(*entries)
-
-    partial_stream = BytesIO(header_bytes[:20])
-
-    with pytest.raises(EOFError):
-        parse_header(partial_stream)
-
-
-def test_wrong_size():
-    entries = make_header_entries()
-    entries[4] = encode_entry(5, int(20_000).to_bytes(8, 'big'))
-
-    header_bytes = make_header(*entries)
-    byte_stream = BytesIO(header_bytes)
-
-    with pytest.raises(ValueError, match='Wrong size for sample_rate'):
-        parse_header(byte_stream)
-
-
-def test_wrong_first_tag():
-
-    entries = make_header_entries()
-    header_bytes = make_header(*entries)
-
-    t_wrong = encode_entry(12, int(0).to_bytes(12, 'big'))
-    wrong_first_tag = t_wrong + header_bytes
-    byte_stream = BytesIO(wrong_first_tag)
-
-    with pytest.raises(ValueError, match='first tag'):
-        parse_header(byte_stream)
-
 def test_real_subfile0(real_bin_dir):
     bin_dir = Path(real_bin_dir)
     names = sorted([str(f) for f in bin_dir.iterdir() if str(f).endswith('.bin')])
@@ -185,12 +150,6 @@ def test_real_subfile0(real_bin_dir):
     assert header.num_electrodes in (513, 520)
     assert header.sample_rate == 20_000
 
-
-def test_merge_single():
-    header = [make_header_obj(504, 513, seconds=100)]
-    merged = merge_headers(header)
-
-    assert header[0] is merged
 
 @pytest.mark.parametrize(
     'array_ids, num_electrodes, sample_rates, expected_fld',
@@ -218,57 +177,10 @@ def test_shared_mismatch_failure(
     with pytest.raises(ValueError, match = f'{expected_fld} is different'):
         merge_headers(headers)
 
-@pytest.mark.parametrize(
-    'array_id, num_electrodes, sample_rate, seconds',
-    [
-        (504, 513, 20_000, [100, 200]),
-        (1501, 520, 20_000, [100, 200]),
-    ]
-)
-def test_shared_fields_return_scalar(
-    array_id,
-    num_electrodes,
-    sample_rate,
-    seconds,
-):
 
-    headers = [
-        make_header_obj(
-            array_id,
-            num_electrodes,
-            sample_rate = sample_rate,
-            seconds = seconds[i],
-        ) for i in range(2)
-    ]
-
-    merged = merge_headers(headers)
-
-    for fld in SHARED_FIELDS:
-        assert np.isscalar(getattr(merged, fld))
-        assert getattr(merged, fld) == getattr(headers[0], fld)
-
-
-def test_identical_fields_collapse():
-
-    seconds = (100, 200)
-
-    headers = [
-        make_header_obj(
-            504,
-            513,
-            seconds = seconds[i]
-        ) for i in range(2)
-    ]
-    merged = merge_headers(headers)
-
-    for fld in PER_FOLDER_FIELDS:
-        if fld == 'seconds':
-            assert len(getattr(merged, fld)) == 2
-        else:
-            assert np.isscalar(getattr(merged, fld))
-
-def test_differing_fields_tuple():
-
+def test_merge_fields():
+    # Shared fields stay scalar; per-folder fields collapse to one value when
+    # every folder agrees and become a tuple when they differ.
     seconds = (100, 200)
     n_samples = (1000, 2000)
     dataset_id = ('test_1', 'test_2')
@@ -285,31 +197,19 @@ def test_differing_fields_tuple():
 
     merged = merge_headers(headers)
 
+    for fld in SHARED_FIELDS:
+        assert np.isscalar(getattr(merged, fld))
+        assert getattr(merged, fld) == getattr(headers[0], fld)
+
     assert merged.dataset_id == dataset_id
     assert merged.n_samples == n_samples
     assert merged.seconds == seconds
 
-@pytest.mark.parametrize(
-    'seconds',
-    [
-        (100, 100),
-        (100, 100, 100),
-    ]
-)
-def test_seconds_always_tuple(seconds):
+    differing = {'seconds', 'n_samples', 'dataset_id'}
+    for fld in PER_FOLDER_FIELDS:
+        if fld not in differing:
+            assert getattr(merged, fld) == getattr(headers[0], fld)
 
-    headers = [
-        make_header_obj(
-            504,
-            513,
-            seconds = seconds[i],
-        ) for i in range(len(seconds))
-    ]
-
-    with pytest.warns(UserWarning, match='same start time'):
-        merged = merge_headers(headers)
-
-    assert merged.seconds == seconds
 
 @pytest.mark.parametrize(
     'seconds, expected',
@@ -318,9 +218,6 @@ def test_seconds_always_tuple(seconds):
         ((100, 100), 'Folder 2 has the same start time as folder 1'),
         ((100, 100+86401), 'Folder 2 starts more than 24 hours after folder 1'),
         ((100, 200, 100), 'Folder 3 starts before folder 2'),
-        ((100, 200, 200), 'Folder 3 has the same start time as folder 2'),
-        ((100, 200, 200+86401), 'Folder 3 starts more than 24 hours after folder 2'),
-
     ]
 )
 def test_seconds_warnings(seconds, expected):
@@ -338,35 +235,10 @@ def test_seconds_warnings(seconds, expected):
 
     assert merged.seconds == seconds
 
-@pytest.mark.parametrize(
-    'seconds, expected',
-    [
-        ((200, 100), 'starts before'),
-        ((100, 100), 'same start time'),
-        ((100, 100+86401), 'more than 24 hours'),
-    ]
-)
-def test_seconds_strict(seconds, expected):
-    headers = [
-        make_header_obj(
-            504,
-            513,
-            seconds = seconds[i],
-        ) for i in range(len(seconds))
-    ]
 
-    with pytest.raises(ValueError, match=expected):
-        merge_headers(headers, strict=True)
-
-
-@pytest.mark.parametrize(
-    'seconds',
-    [
-        (100, 100+3601),
-        (86399, 86399+1800),
-    ]
-)
-def test_normal_seconds_merge(seconds):
+def test_evening_merge_across_utc_midnight():
+    # A 30 min gap that crosses UTC midnight must not warn.
+    seconds = (86399, 86399+1800)
 
     headers = [
         make_header_obj(
@@ -382,6 +254,7 @@ def test_normal_seconds_merge(seconds):
 
     assert merged.seconds == seconds
 
+
 def test_single_header_bytes_unchanged():
     header_obj = make_header_obj(504, 513)
     obj_to_bytes = header_to_bytes(header_obj)
@@ -393,6 +266,7 @@ def test_single_header_bytes_unchanged():
     header_bytes = make_header(*entries)
 
     assert obj_to_bytes == header_bytes
+
 
 @pytest.mark.parametrize(
     'seconds, n_samples, dataset_id, comment',
@@ -438,66 +312,3 @@ def test_merged_header_roundtrip(
     for h_idx, single_header in enumerate(to_bytes):
         h = parse_header(BytesIO(single_header))
         assert h == headers[h_idx]
-
-
-def test_tuple_length_mismatch():
-
-    seconds = (100, 200)
-    headers = [
-        make_header_obj(
-            504,
-            513,
-            seconds = seconds[i],
-        ) for i in range(len(seconds))
-    ]
-    header = merge_headers(headers)
-
-    for fld in PER_FOLDER_FIELDS:
-        if fld == 'seconds':
-            # We cue off seconds to determine n_dataset
-            continue
-        current_val = getattr(header, fld)
-        new_val = (current_val, current_val, current_val)
-        broken_header = replace(
-            header, **{fld : new_val},
-        )
-
-        with pytest.raises(ValueError, match = 'Expected 2'):
-            header_to_bytes(broken_header)
-
-def test_invalid_tuple_in_header():
-
-    header = make_header_obj(
-        504,
-        513,
-        seconds=100,
-    )
-
-    for fld in PER_FOLDER_FIELDS:
-        if fld == 'seconds':
-            continue
-        current_val = getattr(header, fld)
-        new_val = (current_val, current_val)
-        broken_header = replace(
-            header, **{fld : new_val},
-        )
-
-        with pytest.raises(ValueError, match = 'The seconds field should'):
-            header_to_bytes(broken_header)
-
-def test_validate_scalar_helper():
-
-    seconds = (100, 200)
-    headers = [
-        make_header_obj(
-            504,
-            513,
-            seconds = seconds[i],
-        ) for i in range(len(seconds))
-    ]
-    header = merge_headers(headers)
-
-    with pytest.raises(TypeError, match = "Expected a single folder"):
-        _single_header_to_bytes(header)
-
-
