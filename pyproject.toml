@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "litkeio"
-version = "0.1.0"
+version = "0.2.0"
 description = "A .bin file reader/writer for raw files from Litke multi-electrode arrays."
 readme = "README.md"
 requires-python = ">=3.10"
