@@ -8,7 +8,7 @@ Read and write raw `.bin` recordings from Litke multi-electrode arrays in pure P
 pip install litkeio
 ```
 
-Requires Python 3.10+ and NumPy.
+Requires Python 3.10+, NumPy, SciPy and tqdm.
 
 ## Supported arrays
 
@@ -40,6 +40,19 @@ with LitkeReader('/path/to/data000') as reader:
 ```
 
 Pass a dataset folder to read across all its subfiles, or a single subfile to restrict reads to it. Set `is_row_major=True` for `(channels, samples)` arrays.
+
+## Exporting for spike sorting
+
+```python
+from litkeio import export_raw
+
+export_raw('/path/to/data000', 'export.bin')
+```
+
+By default, exports show a progress bar when stderr is an interactive terminal.
+The bar counts samples across all input folders and shows when the export is
+flushing to disk. Pass `show_progress=True` to force display even when stderr
+is redirected, or `show_progress=False` to suppress the bar.
 
 ## Writing
 

@@ -62,6 +62,25 @@ def test_round_trip(tmp_path, suffix, order):
     np.testing.assert_array_equal(exported, expected)
 
 
+@pytest.mark.parametrize('show_progress', [None, False, True])
+def test_export_progress(tmp_path, capsys, show_progress):
+    reader = _make_reader(tmp_path)
+    out_path = tmp_path / 'export.npy'
+    export_raw(reader, out_path, chunk_samples=7, show_progress=show_progress)
+
+    captured = capsys.readouterr()
+    assert captured.out == ''
+    if show_progress:
+        assert 'Exporting export' in captured.err
+        assert 'Flushing to disk' in captured.err
+        assert 'Exported export' in captured.err
+        assert f'{reader.length}/{reader.length}' in captured.err
+        expected = reader.get_data(0, reader.length, channels=_electrodes(reader))
+        np.testing.assert_array_equal(np.load(out_path), expected)
+    else:
+        assert captured.err == ''
+
+
 @pytest.mark.parametrize('drop_ttl', [True, False])
 def test_drop_ttl(tmp_path, drop_ttl):
     reader = _make_reader(tmp_path)

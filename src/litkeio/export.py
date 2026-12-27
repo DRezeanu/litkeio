@@ -8,6 +8,7 @@ from warnings import warn
 
 import numpy as np
 from scipy.io import savemat
+from tqdm import tqdm
 
 from litkeio.electrode_map import (
     get_disconnected_electrodes,
@@ -32,6 +33,7 @@ def export_raw(
     drop_ttl: bool = True,
     write_sidecars: bool = True,
     overwrite: bool = False,
+    show_progress: bool | None = None,
 ) -> None:
     """Export a recording to an int16 binary that spike sorters read directly.
 
@@ -68,6 +70,9 @@ def export_raw(
             are skipped with a warning; the export and the other sidecar files
             are still written.
         overwrite: Replace existing files (export and sidecar files) if True.
+        show_progress: Show a sample progress bar on stderr. By default (None),
+            show it only when stderr is an interactive terminal. True forces
+            display and False suppresses it.
 
     Raises:
         ValueError: If order is invalid, out_path is a directory or has an
@@ -146,45 +151,52 @@ def export_raw(
         n_samples=n_samples,
     )
 
-    # Read one chunk at a time and copy it into place. get_data always returns
-    # (samples, channels), so channels_first writes the transpose.
-    for start_sample in range(0, n_samples, chunk_samples):
-        n_in_chunk = min(chunk_samples, n_samples-start_sample)
-        end_sample = start_sample + n_in_chunk
+    with tqdm(
+        total=n_samples,
+        desc=f'Exporting {out_path.stem}',
+        unit='samples',
+        unit_scale=True,
+        disable=None if show_progress is None else not show_progress,
+    ) as progress:
+        # Read one chunk at a time and copy it into place. get_data always returns
+        # (samples, channels), so channels_first writes the transpose.
+        for start_sample in range(0, n_samples, chunk_samples):
+            n_in_chunk = min(chunk_samples, n_samples - start_sample)
+            end_sample = start_sample + n_in_chunk
 
-        chunk = reader.get_data(
-            start_sample,
-            n_in_chunk,
-            channels=read_channels,
-        )
-        data = chunk[:, export_columns]
+            chunk = reader.get_data(
+                start_sample,
+                n_in_chunk,
+                channels=read_channels,
+            )
+            data = chunk[:, export_columns]
 
-        # Write ttl data
+            # Write ttl data
+            if ttl_file is not None:
+                ttl_file[start_sample:end_sample] = chunk[:, 0]
+
+            # Write electrode data
+            if order == 'channels_first':
+                out_file[:, start_sample:end_sample] = data.T
+            else:
+                out_file[start_sample:end_sample, :] = data
+            progress.update(n_in_chunk)
+
+        progress.set_description_str('Flushing to disk')
+        # Release the maps after flushing because Windows locks mapped files.
+        file_offset = int(out_file.offset)
+        out_file.flush()
+        del out_file
+
         if ttl_file is not None:
-            ttl_file[start_sample:end_sample] = chunk[:, 0]
+            ttl_file.flush()
+            del ttl_file
+            _write_sidecars(
+                reader, sidecar_fnames, channels, order, file_offset, write_probe,
+                overwrite,
+            )
 
-        # Write electrode data
-        if order == 'channels_first':
-            out_file[:, start_sample:end_sample] = data.T
-        else:
-            out_file[start_sample:end_sample, :] = data
-
-    # Push everything to disk and release the map (Windows locks mapped files).
-    file_offset = int(out_file.offset)
-    out_file.flush()
-    del out_file
-
-    # If write_sidecars = False, then ttl_file is None and we can end here.
-    if ttl_file is None:
-        return
-
-    # Otherwise, flush the ttl file to disc and write the sidecar files.
-    ttl_file.flush()
-    del ttl_file
-
-    _write_sidecars(
-        reader, sidecar_fnames, channels, order, file_offset, write_probe, overwrite
-    )
+        progress.set_description_str(f'Exported {out_path.stem}', refresh=False)
 
 
 def _validate_outpath(out_path: Path) -> None:
